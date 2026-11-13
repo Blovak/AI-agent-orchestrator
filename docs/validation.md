@@ -47,3 +47,9 @@ Skutečný placený poskytovatel zatím nebyl ověřen: uživatel nevybral služ
 Backendové testy byly rozšířené o DeepSeek s vypnutým i zapnutým Thinking režimem: kontrolují hlavičku, formát požadavku, schválení, výsledek nástroje a zachování `reasoning_content` při dalším požadavku i po uložení historie. Celkem **16 Python testů** a testy čitelného auditu v Node.
 
 Prohlížečový test nyní navíc vybírá DeepSeek, kontroluje předvyplněnou adresu, model a proměnnou klíče a ověřuje Thinking stav při nástrojovém cyklu proti lokálnímu simulátoru. Autentizace skutečného DeepSeek účtu a placené volání vyžadují uživatelův klíč a nebyly provedeny.
+
+## Spotřeba tokenů
+
+**25 Python testů prošlo**. Přibylo ověření normalizace Ollama a kompatibilního API, skutečných nul, chybějících a neplatných hodnot, dopočtu celku, nezdvojení cache/reasoning tokenů a neúplných součtů. Integrační testy externích modelů kontrolují korelaci požadavku s odpovědí a součet dvou volání bez dvojího započtení.
+
+Node testy prošly včetně doplnění metrik ze starších logů, párování požadavku a odpovědi, součtu běhu, chybějící odpovědi a hranice mezi dvěma běhy. Prohlížečový test proti simulátoru ověřil metriky volání (100 vstup, 20 výstup, 120 celkem), součet dvou volání (200 / 40 / 240), pomlčky u MCP a mobilní rozložení.

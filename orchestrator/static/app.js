@@ -60,6 +60,12 @@ function renderEvents() {
     heading.append(element('strong', 'direction', info.direction), element('time', '', new Date(e.timestamp).toLocaleTimeString('cs-CZ')));
     card.append(heading, element('h3', '', info.title));
     if (info.body) card.append(element('div', 'audit-body', info.body));
+    const {usage, note} = auditUsage(e, events);
+    const stats = element('div', 'token-stats');
+    for (const [key,label] of [['total_tokens','Celkem'],['input_tokens','Vstup'],['output_tokens','Výstup']]) {
+      const cell = element('div'); cell.append(element('span','',label), element('strong','',usage[key] == null ? '—' : usage[key].toLocaleString('cs-CZ'))); stats.append(cell);
+    }
+    card.append(stats, element('p', 'token-note', note));
     const detail = element('details', 'audit-detail'); detail.dataset.id = String(e.id); detail.open = open.has(String(e.id));
     detail.append(element('summary', '', 'Technické podrobnosti · ' + e.kind));
     const fill = () => { if (detail.open && !detail.querySelector('pre')) detail.append(element('pre', '', JSON.stringify(e.payload, null, 2))); };

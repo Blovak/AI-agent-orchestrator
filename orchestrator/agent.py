@@ -70,7 +70,19 @@ class Agent:
 
     async def execute(self, run: Run, settings: Settings):
         cid = run.conversation_id
-        log = lambda kind, payload: self.store.event(cid, kind, payload)
+        totals = {"input_tokens": 0, "output_tokens": 0, "total_tokens": 0}
+        counts = dict.fromkeys(totals, 0)
+        requests = 0
+        def log(kind, payload):
+            nonlocal requests
+            if kind == "llm.request":
+                requests += 1
+            elif kind == "llm.response":
+                for key, value in (payload.get("usage") or {}).items():
+                    if key in totals and value is not None:
+                        totals[key] += value
+                        counts[key] += 1
+            self.store.event(cid, kind, payload)
         log("run.started", {"id": run.id, "model": settings.model, "provider": settings.provider})
         staged = []
         try:
@@ -142,7 +154,9 @@ class Agent:
             log("run.error", {"id": run.id, "error": error_text(exc), "type": type(exc).__name__})
         finally:
             run.pending.clear()
-            log("run.finished", {"id": run.id, "status": run.status})
+            usage = {key: value if counts[key] or not requests else None for key, value in totals.items()}
+            usage.update(requests=requests, complete=all(counts[key] == requests for key in totals))
+            log("run.finished", {"id": run.id, "status": run.status, "usage": usage})
 
     async def close(self):
         tasks = [r.task for r in self.runs.values() if r.task and not r.task.done()]

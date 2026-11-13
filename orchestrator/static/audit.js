@@ -4,6 +4,53 @@ function auditText(value) {
   if (Array.isArray(value?.content)) return value.content.map(c => c.text || `[${c.type}]`).join('\n');
   return JSON.stringify(value, null, 2) ?? '';
 }
+function responseUsage(payload) {
+  if (payload.usage) return payload.usage;
+  let data; try { data = typeof payload.body === 'string' ? JSON.parse(payload.body) : payload.body; } catch { data = {}; }
+  const source = data?.usage || data || {};
+  const valid = value => Number.isInteger(value) && value >= 0 ? value : null;
+  const incoming = valid(data?.usage ? source.prompt_tokens : source.prompt_eval_count);
+  const outgoing = valid(data?.usage ? source.completion_tokens : source.eval_count);
+  return {input_tokens: incoming, output_tokens: outgoing, total_tokens: valid(source.total_tokens) ?? (incoming !== null && outgoing !== null ? incoming + outgoing : null)};
+}
+function auditUsage(event, allEvents) {
+  const unknown = {input_tokens:null,output_tokens:null,total_tokens:null};
+  if (event.kind === 'llm.request') {
+    const later = allEvents.filter(e => e.id > event.id);
+    let response;
+    if (event.payload.request_id) response = later.find(e => e.kind === 'llm.response' && e.payload.request_id === event.payload.request_id);
+    else {
+      for (const e of later) {
+        if (e.kind === 'llm.response') { response = e; break; }
+        if (['llm.request','run.started','run.finished'].includes(e.kind)) break;
+      }
+    }
+    return {usage:response ? responseUsage(response.payload) : unknown, note:response ? 'Za celé volání modelu; stejné údaje jsou i u odpovědi. Pomlčka znamená, že údaj poskytovatel nevrátil.' : later.some(e => e.kind === 'run.finished') ? 'Požadavek nemá odpověď s údaji o spotřebě.' : 'Spotřeba zatím není známá. Zobrazí se, pokud ji model vrátí.'};
+  }
+  if (event.kind === 'llm.response') {
+    const usage = responseUsage(event.payload);
+    const missing = [usage.input_tokens,usage.output_tokens,usage.total_tokens].some(value => value == null);
+    return {usage, note:missing ? 'Poskytovatel nevrátil všechny údaje o spotřebě; chybějící hodnoty jsou označené pomlčkou.' : 'Za celé volání modelu. Vstup zahrnuje předaný kontext; výstup i vykázané Thinking tokeny.'};
+  }
+  if (event.kind === 'run.finished') {
+    let usage = event.payload.usage;
+    if (!usage) {
+      const start = allEvents.findLast(e => e.id < event.id && e.kind === 'run.started');
+      if (!start) return {usage:unknown,note:'Součet tokenů pro tento starší běh není dostupný.'};
+      const scope = allEvents.filter(e => e.id > start.id && e.id < event.id);
+      const responses = scope.filter(e => e.kind === 'llm.response').map(e => responseUsage(e.payload));
+      const requests = scope.filter(e => e.kind === 'llm.request').length;
+      usage = {requests, complete:true};
+      for (const key of ['input_tokens','output_tokens','total_tokens']) {
+        const known = responses.map(u => u[key]).filter(value => value !== null);
+        usage[key] = known.length ? known.reduce((a,b) => a+b,0) : requests ? null : 0;
+        if (known.length !== requests) usage.complete = false;
+      }
+    }
+    return {usage, note:`Součet za běh · ${usage.requests ?? '?'} volání modelu.${usage.complete ? '' : ' Neúplný součet: některé údaje poskytovatel nevrátil nebo byl běh přerušen.'}`};
+  }
+  return {usage:unknown, note:event.kind.startsWith('mcp.') ? 'MCP krok nemá samostatnou spotřebu LLM. Obsah předaný modelu se započítá do jeho vstupu.' : 'Tento krok nevolá model; nemá samostatnou spotřebu tokenů.'};
+}
 function auditEntry(event, allEvents) {
   const p = event.payload, m = p.message || {}, server = p.server || 'server';
   const text = value => auditText(value).slice(0, 1600);

@@ -81,6 +81,22 @@ def wire_messages(messages, external, deepseek=False):
     return output
 
 
+def token_usage(data, external):
+    """Provider counts include context/cache and reasoning; never add them twice."""
+    source = (data.get("usage") or {}) if external else data
+    if not isinstance(source, dict):
+        source = {}
+    def count(name):
+        value = source.get(name)
+        return value if type(value) is int and value >= 0 else None
+    incoming = count("prompt_tokens" if external else "prompt_eval_count")
+    outgoing = count("completion_tokens" if external else "eval_count")
+    total = count("total_tokens") if external else None
+    if total is None and incoming is not None and outgoing is not None:
+        total = incoming + outgoing
+    return {"input_tokens": incoming, "output_tokens": outgoing, "total_tokens": total}
+
+
 async def chat(client, settings, directory, messages, tools, log):
     external = settings.provider != "ollama"
     payload = {"model": settings.model, "messages": wire_messages(messages, external, settings.provider == "deepseek"), "stream": False}
@@ -94,10 +110,17 @@ async def chat(client, settings, directory, messages, tools, log):
     key = get_key(directory, settings) if external else ""
     headers = {"Authorization": "Bearer " + key} if key else {}
     # Authorization never enters the audit or settings response.
-    log("llm.request", payload | {"provider": settings.provider, "endpoint": url})
+    request_id = uuid.uuid4().hex
+    log("llm.request", payload | {"provider": settings.provider, "endpoint": url, "request_id": request_id})
     response = await client.post(url, json=payload, headers=headers)
     body = response.text.replace(key, "[API KEY REDACTED]") if key else response.text
-    log("llm.response", {"status": response.status_code, "body": body, "provider": settings.provider, "model": settings.model})
+    try:
+        data = json.loads(body)
+    except ValueError:
+        data = {}
+    usage = token_usage(data if isinstance(data, dict) else {}, external)
+    log("llm.response", {"status": response.status_code, "body": body, "provider": settings.provider, "model": settings.model,
+                         "request_id": request_id, "usage": usage})
     response.raise_for_status()
     data = json.loads(body)
     return normalize(data["choices"][0]["message"] if external else data["message"])

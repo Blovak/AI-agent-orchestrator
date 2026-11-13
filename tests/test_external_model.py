@@ -61,7 +61,9 @@ async def test_external_agent_auth_tool_ids_and_approval(tmp_path, monkeypatch, 
             message = {"role": "assistant", "content": "Výsledek je 75."}
         if provider == "deepseek":
             message["reasoning_content"] = "synthetic-provider-state"
-        return httpx.Response(200, json={"choices": [{"message": message}]})
+        usage = {"prompt_tokens": 100 if len(requests) == 1 else 200, "completion_tokens": 20 if len(requests) == 1 else 30,
+                 "total_tokens": 120 if len(requests) == 1 else 230}
+        return httpx.Response(200, json={"choices": [{"message": message}], "usage": usage})
 
     monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: real_client(transport=httpx.MockTransport(respond), **kw))
     store = Store(tmp_path)
@@ -74,6 +76,15 @@ async def test_external_agent_auth_tool_ids_and_approval(tmp_path, monkeypatch, 
     await asyncio.wait_for(run.task, 15)
     assert run.status == "completed"
     assert len(requests) == 2
+    events = store.events(cid)
+    responses = [e["payload"] for e in events if e["kind"] == "llm.response"]
+    sent = [e["payload"] for e in events if e["kind"] == "llm.request"]
+    assert responses[0]["usage"] == {"input_tokens": 100, "output_tokens": 20, "total_tokens": 120}
+    assert responses[0]["request_id"] == sent[0]["request_id"]
+    assert responses[1]["request_id"] == sent[1]["request_id"]
+    assert sent[0]["request_id"] != sent[1]["request_id"]
+    summary = next(e["payload"]["usage"] for e in events if e["kind"] == "run.finished")
+    assert summary == {"input_tokens": 300, "output_tokens": 50, "total_tokens": 350, "requests": 2, "complete": True}
     assert "secret-test-value" not in "".join(store.export(cid))
     local_history = wire_messages(store.messages(cid), external=False)
     assert isinstance(local_history[1]["tool_calls"][0]["function"]["arguments"], dict)

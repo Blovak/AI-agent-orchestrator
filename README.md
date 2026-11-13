@@ -107,6 +107,12 @@ Hodnoty v `env` a `headers` jsou **názvy proměnných prostředí**, nikoli př
 
 ## Audit a soukromí
 
+U každého kroku časové osy jsou **Celkem / Vstup / Výstup**. U požadavku i odpovědi modelu se ukazuje stejná spotřeba celého volání, jakmile ji poskytovatel vrátí. Karta dokončení běhu obsahuje součet všech jeho volání, každé započítané právě jednou. Vstup zahrnuje celý předaný kontext, nikoli pouze poslední zprávu. Výstup zahrnuje i Thinking tokeny, pokud je poskytovatel započítává do výstupní metriky; cache ani reasoning se nepřičítají podruhé.
+
+Ollama používá `prompt_eval_count` / `eval_count`; DeepSeek a kompatibilní API používají `usage.prompt_tokens` / `completion_tokens` / `total_tokens`. Pokud celkový počet chybí, ale známe vstup i výstup, aplikace je sečte. Chybějící údaje jsou **—**, ne nula. Součet s chybějícími údaji nebo nedokončeným požadavkem je označený jako neúplný. MCP a schvalovací kroky nemají samostatnou měřenou spotřebu LLM; obsah MCP zahrnutý do požadavku se započítá do vstupu modelu.
+
+Normalizované počty a součet běhu se ukládají také do JSONL auditu. Starší logy je umí zobrazit z původně uložených odpovědí, pokud obsahují měřené údaje. Nejde o odhad tokenizérem ani o výpočet ceny.
+
 Kanonické úložiště je **`data/orchestrator.sqlite3`** (SQLite WAL). Obsahuje:
 
 - uživatelské zprávy a dokončené konverzační kroky;

@@ -48,7 +48,7 @@ class Provider(BaseHTTPRequestHandler):
             tool = next(t for t in body["tools"] if "/ add]" in t["function"]["description"])
             message = {"role": "assistant", "content": None, "tool_calls": [{"id": "ui-call-1", "type": "function", "function": {"name": tool["function"]["name"], "arguments": '{"a":28,"b":47}'}}]}
         message["reasoning_content"] = "synthetic-deepseek-state"
-        self.reply({"choices": [{"message": message}]})
+        self.reply({"choices": [{"message": message}], "usage": {"prompt_tokens":100,"completion_tokens":20,"total_tokens":120}})
 
 
 with tempfile.TemporaryDirectory(prefix="orchestrator-ui-") as directory:
@@ -125,6 +125,11 @@ with tempfile.TemporaryDirectory(prefix="orchestrator-ui-") as directory:
                 assert page.locator(".direction").filter(has_text=direction).count() > 0, direction
             assert "Výsledek nástroje add" in page.locator("#events").inner_text()
             assert "75" in page.locator(".tone-mcp .audit-body").inner_text()
+            model_usage = page.locator(".tone-model .token-stats").first
+            assert model_usage.inner_text().split() == ["Celkem","120","Vstup","100","Výstup","20"]
+            assert page.locator(".tone-mcp .token-stats").first.inner_text().split() == ["Celkem","—","Vstup","—","Výstup","—"]
+            total_card = page.locator(".audit-card").filter(has=page.get_by_role("heading",name="Běh dokončen",exact=True))
+            assert total_card.locator(".token-stats").inner_text().split() == ["Celkem","240","Vstup","200","Výstup","40"]
             assert "Navázání spojení" not in page.locator("#events").inner_text()
             page.locator("#show-technical").check()
             assert "Navázání spojení" in page.locator("#events").inner_text()
