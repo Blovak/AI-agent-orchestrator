@@ -10,6 +10,7 @@ import httpx
 
 from .config import Settings
 from .mcp_client import connect, error_text, list_tools
+from .models import chat
 
 
 @dataclass
@@ -70,7 +71,7 @@ class Agent:
     async def execute(self, run: Run, settings: Settings):
         cid = run.conversation_id
         log = lambda kind, payload: self.store.event(cid, kind, payload)
-        log("run.started", {"id": run.id, "model": settings.model})
+        log("run.started", {"id": run.id, "model": settings.model, "provider": settings.provider})
         staged = []
         try:
             async with AsyncExitStack() as stack:
@@ -92,14 +93,7 @@ class Agent:
                 messages = [{"role": "system", "content": settings.system_prompt}] + self.store.messages(cid)
                 async with httpx.AsyncClient(timeout=300, trust_env=False) as client:
                     for step in range(settings.max_steps):
-                        payload = {"model": settings.model, "messages": messages, "stream": False, "tools": tools, "options": {"temperature": 0}}
-                        log("llm.request", payload)
-                        response = await client.post(settings.ollama_url.rstrip("/") + "/api/chat", json=payload)
-                        log("llm.response", {"status": response.status_code, "body": response.text})
-                        response.raise_for_status()
-                        message = response.json()["message"]
-                        if message.get("role") != "assistant":
-                            raise ValueError("Model vrátil neplatnou roli zprávy")
+                        message = await chat(client, settings, self.store.path.parent, messages, tools, log)
                         messages.append(message)
                         staged.append(message)
                         calls = message.get("tool_calls") or []
@@ -128,7 +122,10 @@ class Agent:
                                 else:
                                     result = {"isError": True, "error": "Uživatel neschválil volání nebo vypršel čas."}
                             log("tool.result", {"tool": name, "result": result})
-                            tool_message = {"role": "tool", "tool_name": name, "content": json.dumps(result, ensure_ascii=False)}
+                            tool_message = {"role": "tool", "tool_name": name, "tool_call_id": call["id"],
+                                            "server": registry[name][0].id if name in registry else "",
+                                            "tool": registry[name][2].name if name in registry else name,
+                                            "content": json.dumps(result, ensure_ascii=False)}
                             messages.append(tool_message)
                             staged.append(tool_message)
                     else:

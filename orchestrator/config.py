@@ -33,12 +33,24 @@ class Server(BaseModel):
 
 
 class Settings(BaseModel):
+    provider: Literal["ollama", "openai_compatible", "deepseek"] = "ollama"
     model: str = Field(default="qwen2.5:0.5b", min_length=1, max_length=120)
     ollama_url: str = "http://127.0.0.1:11434"
+    external_base_url: str = "https://api.openai.com/v1"
+    external_api_key_env: str = Field(default="OPENAI_API_KEY", pattern=r"^[A-Za-z_][A-Za-z0-9_]*$")
+    deepseek_thinking: bool = False
     system_prompt: str = "Jsi lokální asistent. Odpovídej česky."
     max_steps: int = Field(default=12, ge=1, le=40)
     approval_timeout: int = Field(default=300, ge=10, le=3600)
     servers: list[Server] = []
+
+    @model_validator(mode="before")
+    @classmethod
+    def provider_defaults(cls, value):
+        if isinstance(value, dict) and value.get("provider") == "deepseek":
+            return {"model": "deepseek-flash", "external_base_url": "https://api.deepseek.com",
+                    "external_api_key_env": "DEEPSEEK_API_KEY", **value}
+        return value
 
     @model_validator(mode="after")
     def validate_settings(self):
@@ -47,6 +59,12 @@ class Settings(BaseModel):
             raise ValueError("Ollama musí běžet na lokálním http://localhost nebo 127.0.0.1")
         if len({s.id for s in self.servers}) != len(self.servers):
             raise ValueError("ID MCP serverů musí být jedinečná")
+        external = urlparse(self.external_base_url)
+        if (external.scheme not in ("http", "https") or not external.hostname or external.username
+                or external.password or external.query or external.fragment):
+            raise ValueError("Externí API vyžaduje platnou základní URL bez hesla, query a fragmentu")
+        if external.scheme == "http" and external.hostname not in ("localhost", "127.0.0.1", "::1"):
+            raise ValueError("Externí API musí používat HTTPS; HTTP je povolené jen pro localhost")
         return self
 
 

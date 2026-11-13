@@ -15,6 +15,7 @@ from . import config
 from .agent import Agent
 from .mcp_client import connect, error_text, list_tools
 from .store import Store
+from .models import get_key, save_key
 
 STATIC = Path(__file__).parent / "static"
 
@@ -69,14 +70,78 @@ def create_app(data_dir=None):
     @app.get("/api/health")
     async def health():
         settings = config.load()
+        external = settings.provider != "ollama"
+        key = get_key(app.state.store.path.parent, settings) if external else ""
+        base = settings.external_base_url if external else settings.ollama_url
+        info = {"provider": settings.provider, "model": settings.model, "key_configured": bool(key), "models": []}
         try:
             async with httpx.AsyncClient(timeout=4, trust_env=False) as client:
-                response = await client.get(settings.ollama_url.rstrip("/") + "/api/tags")
+                response = await client.get(base.rstrip("/") + ("/models" if external else "/api/tags"),
+                                            headers={"Authorization": "Bearer " + key} if key else {})
                 response.raise_for_status()
-                models = [m["name"] for m in response.json()["models"]]
-                return {"ollama": True, "models": models, "model": settings.model}
+                models = [m["id"] if external else m["name"] for m in response.json()["data" if external else "models"]]
+                return info | {"available": True, "ollama": not external, "models": models}
         except Exception as exc:
-            return {"ollama": False, "models": [], "model": settings.model, "error": str(exc)}
+            return info | {"available": False, "ollama": False, "error": str(exc)}
+
+    class ModelKey(BaseModel):
+        key: str = Field(min_length=1, max_length=4096, pattern=r"^[^\s]+$")
+
+    @app.put("/api/model/key")
+    async def set_model_key(body: ModelKey):
+        if app.state.agent.active():
+            raise HTTPException(409, "Klíč nelze měnit během běhu")
+        save_key(app.state.store.path.parent, config.load(), body.key)
+        app.state.store.event(None, "model.key.updated", {})
+        return {"ok": True}
+
+    @app.delete("/api/model/key")
+    async def delete_model_key():
+        if app.state.agent.active():
+            raise HTTPException(409, "Klíč nelze měnit během běhu")
+        (app.state.store.path.parent / "model-key.json").unlink(missing_ok=True)
+        app.state.store.event(None, "model.key.deleted", {})
+        return {"ok": True}
+
+    def editable_settings():
+        if app.state.agent.active():
+            raise HTTPException(409, "Servery nelze měnit během běhu")
+        return config.load()
+
+    def persist_servers(settings):
+        # Revalidate cross-server uniqueness, including additions made through the API.
+        settings = config.Settings.model_validate(settings.model_dump())
+        config.save(settings)
+        app.state.store.event(None, "servers.updated", {"servers": [s.model_dump() for s in settings.servers]})
+
+    @app.post("/api/servers", status_code=201)
+    async def add_server(server: config.Server):
+        settings = editable_settings()
+        if any(s.id == server.id for s in settings.servers):
+            raise HTTPException(409, "Server s tímto ID již existuje")
+        settings.servers.append(server)
+        persist_servers(settings)
+        return server.model_dump()
+
+    @app.put("/api/servers/{sid}")
+    async def update_server(sid: str, server: config.Server):
+        settings = editable_settings()
+        if server.id != sid:
+            raise HTTPException(422, "ID serveru nelze při úpravě změnit")
+        if not any(s.id == sid for s in settings.servers):
+            raise HTTPException(404, "Server neexistuje")
+        settings.servers = [server if s.id == sid else s for s in settings.servers]
+        persist_servers(settings)
+        return server.model_dump()
+
+    @app.delete("/api/servers/{sid}")
+    async def delete_server(sid: str):
+        settings = editable_settings()
+        if not any(s.id == sid for s in settings.servers):
+            raise HTTPException(404, "Server neexistuje")
+        settings.servers = [s for s in settings.servers if s.id != sid]
+        persist_servers(settings)
+        return {"ok": True}
 
     @app.get("/api/conversations")
     async def conversations():

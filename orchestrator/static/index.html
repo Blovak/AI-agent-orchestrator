@@ -6,6 +6,7 @@
   <title>AI Agent Orchestrator</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="/static/style.css">
+  <script src="/static/audit.js" defer></script>
   <script src="/static/app.js" defer></script>
 </head>
 <body>
@@ -28,10 +29,35 @@
         <form id="composer"><label for="prompt" class="sr-only">Zpráva agentovi</label><textarea id="prompt" rows="3" placeholder="Co pro vás můžu udělat? Zkuste: Kolik je 28 + 47? Použij nástroj add." required maxlength="32000"></textarea><div class="composer-footer"><span>MCP nástroje pod vaší kontrolou</span><div><button id="cancel" type="button" hidden>Zastavit</button><button id="send" class="primary" type="submit">Odeslat ↑</button></div></div></form>
         <p class="footnote">Model může chybovat. Každý požadavek i odpověď se ukládají do lokálního auditu.</p>
       </div>
-      <aside class="audit-panel"><div class="audit-heading"><div><p class="eyebrow">TRANSPARENTNÍ PRŮBĚH</p><h2>Komunikační log</h2></div><span id="event-count" class="badge">0</span></div><label class="filter-label" for="event-filter">Filtr událostí</label><select id="event-filter"><option value="">Všechny události</option><option value="mcp.">MCP komunikace</option><option value="llm.">Model</option><option value="tool.">Nástroje</option><option value="approval.">Schvalování</option><option value="run.">Běh agenta</option></select><div id="events"></div></aside>
+      <aside class="audit-panel"><div class="audit-heading"><div><p class="eyebrow">TRANSPARENTNÍ PRŮBĚH</p><h2>Komunikační log</h2></div><span id="event-count" class="badge">0</span></div><label class="filter-label" for="event-filter">Filtr událostí</label><select id="event-filter"><option value="">Celý průběh</option><option value="mcp.">MCP komunikace</option><option value="llm.">Model</option><option value="tool.">Nástroje</option><option value="approval.">Schvalování</option><option value="run.">Běh agenta</option></select><label class="check-label"><input id="show-technical" type="checkbox"> Zobrazit i technické události</label><p class="audit-legend">Modrá: agent → model · Fialová: odpověď modelu<br>Oranžová: agent → MCP · Zelená: odpověď MCP</p><div id="events"></div></aside>
     </section>
-    <section id="view-servers" class="view content-view" hidden><div class="section-intro"><h2>Připojené MCP servery</h2><p>Lokální procesy přes stdio a vzdálené servery přes Streamable HTTP. Konfiguraci upravíte v Nastavení.</p></div><div id="servers"></div><pre id="server-result" hidden></pre></section>
-    <section id="view-settings" class="view content-view" hidden><div class="section-intro"><h2>Vaše lokální prostředí</h2><p>Nastavení modelu, instrukcí a MCP připojení. Změny platí pro příští běh.</p></div><form id="settings-form"><label for="model">Model v Ollamě</label><input id="model" list="models" required><datalist id="models"></datalist><label for="ollama-url">Lokální Ollama URL</label><input id="ollama-url" required><label for="system-prompt">Systémové instrukce</label><textarea id="system-prompt" rows="5"></textarea><div class="field-row"><div><label for="max-steps">Maximální počet kroků</label><input id="max-steps" type="number" min="1" max="40"></div><div><label for="approval-timeout">Čas na schválení (sekundy)</label><input id="approval-timeout" type="number" min="10" max="3600"></div></div><label for="server-json">Konfigurace MCP serverů (JSON)</label><textarea id="server-json" rows="16" spellcheck="false"></textarea><p class="hint">Povolený stdio server spouští uvedený program s oprávněními vašeho uživatele. Přidávejte důvěryhodné servery. Pole env a headers obsahují názvy proměnných prostředí, ze kterých se načtou tajné hodnoty. require_approval: true vyžaduje schválení každého nástroje.</p><button class="primary" type="submit">Uložit nastavení</button></form></section>
+    <section id="view-servers" class="view content-view" hidden>
+      <div class="section-intro"><h2>Připojené MCP servery</h2><p>Přidejte lokální program nebo server na HTTP adrese. U každého lze upravit připojení i schvalování nástrojů.</p><button id="add-server" class="primary">＋ Přidat MCP server</button></div>
+      <form id="server-form" class="editor-card" hidden>
+        <h3 id="server-form-title">Nový MCP server</h3>
+        <div class="field-row"><div><label for="server-id">Jedinečné ID</label><input id="server-id" required pattern="[a-zA-Z0-9_-]{1,40}" placeholder="napr. dokumenty"></div><div><label for="server-name">Název serveru</label><input id="server-name" required maxlength="120"></div></div>
+        <label for="server-transport">Typ připojení</label><select id="server-transport"><option value="stdio">Lokální program (stdio)</option><option value="streamable_http">HTTP server (Streamable HTTP)</option></select>
+        <div id="stdio-fields"><label for="server-command">Program / příkaz</label><input id="server-command" placeholder="např. npx, uvx nebo /cesta/k/programu"><label for="server-args">Argumenty – každý na samostatném řádku</label><textarea id="server-args" rows="4" placeholder="-y&#10;@organizace/mcp-server"></textarea><label for="server-env">Proměnné prostředí – NÁZEV=NÁZEV_PROMĚNNÉ_S_HODNOTOU</label><textarea id="server-env" rows="2" placeholder="API_KEY=MY_SERVER_API_KEY"></textarea></div>
+        <div id="http-fields" hidden><label for="server-url">URL MCP serveru</label><input id="server-url" type="url" placeholder="http://127.0.0.1:9000/mcp"><label for="server-headers">HTTP hlavičky – NÁZEV=NÁZEV_PROMĚNNÉ_S_HODNOTOU</label><textarea id="server-headers" rows="2" placeholder="Authorization=MY_MCP_AUTHORIZATION"></textarea></div>
+        <label class="check-label"><input id="server-enabled" type="checkbox" checked> Server povolen</label><label class="check-label"><input id="server-approval" type="checkbox" checked> Každé volání nástroje vyžaduje mé schválení</label>
+        <p class="hint">Lokální program běží s vašimi oprávněními. Pole proměnných a hlaviček odkazují na prostředí aplikace; nevkládejte do nich přímo hesla.</p>
+        <div class="button-row"><button class="primary" type="submit">Uložit server</button><button id="server-form-cancel" type="button">Zrušit úpravu</button></div>
+      </form>
+      <div id="servers"></div><div id="server-test-result" class="editor-card" hidden></div>
+    </section>
+    <section id="view-settings" class="view content-view" hidden>
+      <div class="section-intro"><h2>Model a prostředí</h2><p>Agent a audit běží na vašem počítači. Při výběru externího modelu se konverzace a výsledky nástrojů posílají vybranému poskytovateli.</p></div>
+      <form id="settings-form"><fieldset id="settings-fields">
+        <label for="provider">Poskytovatel modelu</label><select id="provider"><option value="ollama">Lokální Ollama</option><option value="openai_compatible">Externí API (OpenAI kompatibilní)</option><option value="deepseek">DeepSeek API</option></select>
+        <label for="model">Název / ID modelu</label><input id="model" list="models" required><datalist id="models"></datalist>
+        <div id="ollama-settings"><label for="ollama-url">Lokální Ollama URL</label><input id="ollama-url" required></div>
+        <div id="external-settings" hidden><label for="external-base-url">Základní URL API (včetně /v1, pokud ho služba používá)</label><input id="external-base-url" type="url" placeholder="https://api.openai.com/v1"><label for="external-key">API klíč</label><input id="external-key" type="password" autocomplete="new-password" placeholder="Prázdné pole ponechá uložený klíč"><p id="key-status" class="hint"></p><button id="delete-key" type="button">Smazat lokálně uložený klíč</button><label for="external-key-env">Nebo načíst klíč z proměnné prostředí</label><input id="external-key-env" placeholder="OPENAI_API_KEY"><p class="hint">Proměnná prostředí má přednost. Klíč z formuláře se uloží do privátního lokálního souboru a platí pouze pro uloženou adresu API. Služba musí podporovat Chat Completions a pro MCP také volání nástrojů.</p></div>
+        <div id="deepseek-options" hidden><label class="check-label"><input id="deepseek-thinking" type="checkbox"> DeepSeek: zapnout režim přemýšlení (Thinking)</label><p class="hint">Výchozí model je deepseek-flash, alternativou je deepseek-v4-pro. Vlastní ID lze zadat ručně. Režim Thinking může prodloužit odpověď; návaznost MCP nástrojů aplikace zachová i v tomto režimu.</p></div>
+        <label for="system-prompt">Systémové instrukce</label><textarea id="system-prompt" rows="5"></textarea>
+        <div class="field-row"><div><label for="max-steps">Maximální počet kroků</label><input id="max-steps" type="number" min="1" max="40"></div><div><label for="approval-timeout">Čas na schválení (sekundy)</label><input id="approval-timeout" type="number" min="10" max="3600"></div></div>
+        <div class="button-row settings-actions"><button class="primary" type="submit">Uložit nastavení</button><button id="check-model" type="button">Ověřit připojení</button></div><p class="hint">Ověření načte seznam modelů z právě uloženého připojení. MCP servery přidáte v záložce MCP servery.</p>
+      </fieldset></form>
+    </section>
   </main>
 </body>
 </html>

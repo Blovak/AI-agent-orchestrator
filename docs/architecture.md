@@ -6,7 +6,9 @@
 flowchart LR
   UI[České webové UI] --> API[Lokální FastAPI]
   API --> AG[Agentní smyčka]
-  AG <--> LL[Ollama na localhost]
+  AG <--> AD[Adaptér modelu]
+  AD <--> LL[Ollama na localhost]
+  AD <--> EXT[Externí kompatibilní API]
   AG --> AP[Schválení uživatelem]
   AP --> MCP[Oficiální MCP Python SDK]
   MCP <--> STDIO[Lokální stdio servery]
@@ -28,6 +30,7 @@ Open WebUI a LibreChat jsou možné širší základy pro obecné chatovací pra
 | --- | --- |
 | `orchestrator/app.py` | Lokální API, ochrana přístupu, frontend, životní cyklus |
 | `orchestrator/agent.py` | Model, registry nástrojů, schvalování, běhy |
+| `orchestrator/models.py` | Adaptéry Ollama, DeepSeek a Chat Completions, historie nástrojů, privátní klíč |
 | `orchestrator/mcp_client.py` | Transporty, tap obou směrů MCP, seznam nástrojů |
 | `orchestrator/store.py` | SQLite historie, audit, JSONL export |
 | `orchestrator/config.py` | Validace a ukládání nastavení |
@@ -42,4 +45,12 @@ Open WebUI a LibreChat jsou možné širší základy pro obecné chatovací pra
 4. Podle provozu doplnit šifrování, retenční pravidla, zálohování a hledání v auditu.
 5. Doplnit streamování odpovědí, frontu úkolů a případně více pracovních agentů.
 
-Jde o možné další kroky, ne o funkce obsažené v první verzi.
+Jde o možné další kroky, ne o implementované funkce.
+
+## Přepínání modelu a přehled komunikace
+
+Uložená historie zachovává ID volání nástrojů. Adaptér překládá argumenty na JSON řetězce a výsledky na `tool_call_id` pro Chat Completions, nebo na objekty a `tool_name` pro Ollamu. Starší historie bez ID se při odesílání doplní deterministickými ID. Uložené konverzace se při přepnutí poskytovatele nemažou.
+
+`static/audit.js` vytváří lidsky čitelný pohled nad původním auditem: čtyři směry mají vlastní barvy i textové popisky. MCP odpověď se páruje s posledním odpovídajícím požadavkem podle serveru, ID zprávy a směru. Inicializace, výpisy nástrojů a duplicitní interní události jsou ve výchozím pohledu skryté. Úplný audit a export se nemění; technické podrobnosti jsou rozbalitelné. Časová osa jde od prvního kroku k poslednímu.
+
+DeepSeek má vlastní preset a ovládání Thinking režimu. `reasoning_content` se zachová v uložených zprávách a předává pouze DeepSeek adaptéru; generické Chat Completions ani Ollama tento poskytovatelský parametr nedostávají.

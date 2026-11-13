@@ -1,10 +1,10 @@
 # AI Agent Orchestrator
 
-Lokální AI agent s českým webovým rozhraním, připojením k MCP serverům a trvalým auditem komunikace. První verze pro jednoho uživatele, postavená na open source [MCP Python SDK](https://github.com/modelcontextprotocol/python-sdk), [FastAPI](https://github.com/fastapi/fastapi) a [Ollama](https://github.com/ollama/ollama). Nepotřebuje cloudové API ani placený klíč.
+Lokální AI agent s českým webovým rozhraním, připojením k MCP serverům a trvalým auditem komunikace. Aplikace pro jednoho uživatele, postavená na open source [MCP Python SDK](https://github.com/modelcontextprotocol/python-sdk), [FastAPI](https://github.com/fastapi/fastapi) a [Ollama](https://github.com/ollama/ollama). Podporuje lokální Ollamu i volitelné externí API kompatibilní s OpenAI Chat Completions.
 
 ## Spuštění
 
-Vyžaduje Python 3.11+ a lokální Ollamu. Z kořene repozitáře:
+Vyžaduje Python 3.11+ a buď lokální Ollamu, nebo externí modelové API. Z kořene repozitáře:
 
 ```bash
 python3 -m venv .venv
@@ -25,26 +25,54 @@ Model změníte v Nastavení. Malý model je vhodný k ověření zapojení, ale
 1. V **MCP servery** otestujte „Lokální demo“. Uvidíte nástroje `add` a `local_time`.
 2. V nové konverzaci napište: `Sečti 28 a 47 pomocí nástroje add.`
 3. Pokud model požádá o nástroj, zkontrolujte argumenty a schvalte volání. Očekávaný výsledek je 75.
-4. V komunikačním logu rozbalte `llm.request`, `mcp.sent` a `mcp.received`.
+4. V časové ose sledujte barevně odlišené směry **Agent → Model**, **Model → Agent**, **Agent → MCP** a **MCP → Agent**. Protokolové JSON zprávy jsou v technických podrobnostech.
 5. Tlačítkem **Export auditu** stáhnete JSONL zvolené konverzace.
 
 Pokud model odpoví bez volání nástroje, bude to vidět v auditu. Samotná správná odpověď modelu není důkaz provedení nástroje.
 
 ## Co je implementované
 
-- Chat a uložená historie konverzací, výběr lokálního modelu, systémové instrukce.
+- Chat a uložená historie konverzací, výběr lokálního nebo externího modelu, systémové instrukce.
+- Formulář pro přidání, úpravu, zapnutí, vypnutí, otestování a odebrání MCP serverů.
 - MCP `stdio` a `streamable_http`, inicializace, stránkovaný seznam nástrojů a volání nástrojů.
 - Vícekroková smyčka model → schválení → MCP nástroj → model.
 - Schvalování každého nástroje, odmítnutí, timeout, zastavení běhu a limit kroků.
+- Čitelná časová osa s odesílatelem, příjemcem, názvem nástroje, argumenty a výsledkem; technické události lze zapnout samostatně.
 - Živý audit s filtrem a export JSONL; data přežívají restart aplikace.
 - Přibalený MCP demo server, testy skutečného stdio spojení a testy orchestrace s řízenými odpověďmi modelu.
 - UI bez CDN, externích fontů, analytiky a sestavovacího kroku.
+
+## Externí model
+
+V **Nastavení → Poskytovatel modelu → Externí API** vyplňte:
+
+- základní URL, například `https://api.openai.com/v1` (aplikace připojí `/chat/completions`);
+- přesné ID modelu podporovaného poskytovatelem;
+- API klíč v chráněném vstupním poli, nebo název proměnné prostředí obsahující klíč.
+
+Klikněte na **Uložit nastavení** a **Ověřit připojení**. Ověření načítá `/models`; některé kompatibilní služby tuto operaci nepodporují, i když chat funguje. Aplikace nevybírá automaticky náhradní model a nepřepíná sama mezi lokálním a externím API. Poskytovatel a model jsou viditelné v záhlaví i auditu. API volání mohou být zpoplatněná podle poskytovatele.
+
+Implementace používá [formát OpenAI Chat Completions](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create). Pro práci s MCP potřebuje model podporovat `tools` / function calling. Nativní Anthropic Messages ani jiné nekompatibilní protokoly nejsou připojené; lze použít kompatibilní gateway. Pro běžný chat se bez MCP nástrojů pole `tools` neposílá.
+
+Klíč z formuláře je uložený v `data/model-key.json` s oprávněními 0600, svázaný s přesnou adresou API; změna URL jej nepřenese k jinému poskytovateli. Hodnota se nevrací do UI, nastavení, Gitu ani autorizačních záznamů v auditu. Při vyplnění formuláře prázdné pole ponechá stávající klíč. Lokální klíč lze samostatně smazat. Klíč z prostředí má přednost a jeho smazání v UI prostředí nemění. Úložiště klíče není šifrované; ochranu zajišťují oprávnění souboru a zabezpečení počítače. Externí URL musí používat HTTPS, s výjimkou HTTP na localhost pro vlastní lokální kompatibilní server.
+
+## DeepSeek
+
+V **Nastavení → Poskytovatel modelu → DeepSeek API** se předvyplní:
+
+- URL `https://api.deepseek.com`;
+- model `deepseek-flash`, s nabídkou `deepseek-v4-pro` a možností zadat vlastní ID;
+- proměnná `DEEPSEEK_API_KEY`, případně lze klíč vložit přímo do chráněného pole.
+
+Nastavení vychází z [oficiálního rychlého startu DeepSeek](https://api-docs.deepseek.com/). Uložte nastavení a ověřte připojení. API klíč získáte ve svém účtu DeepSeek; aplikace jej neobsahuje. Agent i logování dál běží lokálně, požadavky na model se posílají do DeepSeek.
+
+Volba **DeepSeek: zapnout režim přemýšlení (Thinking)** umožní tento režim použít i s nástroji MCP. Ve výchozím stavu je vypnutá. Adaptér zachovává `reasoning_content` a předává ho v navazujících požadavcích, jak vyžaduje [DeepSeek Thinking Mode](https://api-docs.deepseek.com/guides/thinking_mode/). Stav se uchovává i mezi dokončenými zprávami; do běžného chatu se zobrazuje výsledná odpověď, plná komunikace je v technickém auditu.
 
 ## Konfigurace MCP
 
 Výchozí nastavení je v `config.example.json`. UI při uložení vytvoří `config.local.json`, který Git ignoruje. Během aktivního běhu nastavení měnit nelze. Každý běh otevře čerstvé spojení a udrží je po dobu celého úkolu; mezi běhy se spojení uzavírá.
 
-Příklad dalšího lokálního serveru:
+V **MCP servery → Přidat MCP server** zadejte ID, název a připojení. U stdio napište příkaz a každý argument na samostatný řádek. U HTTP zadejte URL. Volba schvalování je výchozí zapnutá. Uložený server můžete otestovat; výsledek testu ukáže nástroje i odkaz na komunikaci. Stejné nastavení lze zapsat do lokální konfigurace, například:
 
 ```json
 {
@@ -82,7 +110,7 @@ Hodnoty v `env` a `headers` jsou **názvy proměnných prostředí**, nikoli př
 Kanonické úložiště je **`data/orchestrator.sqlite3`** (SQLite WAL). Obsahuje:
 
 - uživatelské zprávy a dokončené konverzační kroky;
-- celé JSON požadavky na Ollamu včetně systémových instrukcí a odpovědi HTTP;
+- celé JSON požadavky na zvolený model včetně systémových instrukcí a odpovědi HTTP;
 - MCP JSON-RPC zprávy v obou směrech včetně inicializace, notifikací, výsledků a chyb;
 - stderr lokálního MCP procesu, zapsaný při uzavření připojení;
 - žádosti a rozhodnutí o schválení, chyby a ukončení běhu;
@@ -92,15 +120,15 @@ Audit zaznamenává aplikační obsah; nejde o síťový packet capture. HTTP au
 
 Adresář `data` má oprávnění 0700 a databáze 0600. Log se automaticky nemaže ani nezkracuje: může obsahovat citlivé dokumenty a postupně růst. Není šifrovaný ani odolný proti změnám uživatelem počítače. Pro zálohu použijte SQLite backup API nebo aplikaci nejprve zastavte; nekopírujte samotný soubor živé WAL databáze.
 
-Agent i inference běží lokálně. Pokud nakonfigurujete vzdálený MCP server, odešlou se mu argumenty nástrojů; jeho výsledky se pak předají lokálnímu modelu. Konverzace, logy, lokální konfigurace a virtuální prostředí jsou v `.gitignore` a na GitHub se neukládají.
+Agent a audit běží lokálně. Inference běží buď v Ollamě, nebo u vámi vybraného externího poskytovatele. Při externím modelu se mu předává historie vybrané konverzace, systémové instrukce, definice nástrojů a výsledky nástrojů. Při změně poskytovatele lze pokračovat ve starší konverzaci; pokud nechcete předat její historii novému poskytovateli, vytvořte novou. Pokud nakonfigurujete vzdálený MCP server, odešlou se mu argumenty jeho nástrojů. Konverzace, logy, lokální konfigurace a virtuální prostředí jsou v `.gitignore` a na GitHub se neukládají.
 
-## Provoz a omezení první verze
+## Provoz a omezení
 
 Server se váže na `127.0.0.1`, používá jeden worker a dovoluje jeden aktivní běh současně, aby menší počítač nepřetěžoval model. API chrání náhodný token pro dané spuštění, kontrola Host a Origin a CSP; token UI získá ze stránky načtené lokálně. Jde o aplikaci pro jednoho uživatele, nikoli službu s účty. Nevystavujte ji přes veřejný proxy server.
 
 Při zrušení se neodesílají další nástroje, ale už provedenou externí akci nelze vzít zpět. Běžící inference v Ollamě může po přerušení HTTP požadavku krátce pokračovat. Záměrně neexistuje automatický retry nástrojů, který by mohl akci provést dvakrát.
 
-Zatím nejsou připojené konkrétní osobní MCP servery ani cloudové služby. Resources, prompts, sampling, elicitation, starý SSE transport, OAuth, streamování tokenů a dlouhodobé plánování úloh nejsou součástí první verze. Nepodporované serverové požadavky odmítne MCP SDK. Nástroje jsou přístupné přes model; ruční test připojení pouze vypíše jejich nabídku.
+Zatím nejsou připojené konkrétní osobní MCP servery ani cloudové služby. Resources, prompts, sampling, elicitation, starý SSE transport, OAuth, streamování tokenů a dlouhodobé plánování úloh nejsou implementované. Nepodporované serverové požadavky odmítne MCP SDK. Nástroje jsou přístupné přes model; ruční test připojení pouze vypíše jejich nabídku.
 
 Proměnné pro provoz: `ORCHESTRATOR_PORT` (výchozí 8765), `ORCHESTRATOR_DATA_DIR`, `ORCHESTRATOR_CONFIG`. Spouštějte z checkoutu a pro trvalý provoz ponechte startovací skript otevřený v terminálu nebo jej zapojte do svého správce procesů.
 
@@ -109,6 +137,7 @@ Proměnné pro provoz: `ORCHESTRATOR_PORT` (výchozí 8765), `ORCHESTRATOR_DATA_
 ```bash
 .venv/bin/python -m pytest -q
 node --check orchestrator/static/app.js
+node tests/test_audit.cjs
 ```
 
 `requirements.lock` zachycuje ověřené verze runtime i testovacích závislostí. Pro práci s aktualizovanými verzemi lze místo locku použít `.venv/bin/pip install -e '.[test]'` a po otestování aktualizovat lock.
@@ -116,3 +145,5 @@ node --check orchestrator/static/app.js
 Návrh architektury a další možnosti rozšíření: [docs/architecture.md](docs/architecture.md).
 
 Výsledky testů a praktická omezení: [docs/validation.md](docs/validation.md). Volitelné smoke testy běžící aplikace: `scripts/smoke_local.py` a `scripts/smoke_browser.py` (pro druhý nainstalujte `playwright`; používá `/usr/bin/google-chrome`).
+
+Izolované ověření externího API, formuláře MCP a přehledného auditu: `.venv/bin/python scripts/smoke_extensions.py`. Používá lokální simulátor poskytovatele, dočasnou konfiguraci a testovací klíč; neprovádí placené API volání.

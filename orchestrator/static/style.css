@@ -594,3 +594,37 @@ label {
     display:block
   }
 }
+/* Provider settings, MCP editor, and readable communication timeline. */
+.check-label { display:flex; gap:9px; align-items:center; line-height:1.5; }
+.check-label input { width:auto; flex:none; accent-color:var(--green); }
+.audit-legend { font-size:10px; color:var(--muted); line-height:1.8; margin:15px 0; }
+.audit-card { --tone:#94a5ae; border:1px solid var(--line); border-left:3px solid var(--tone); border-radius:8px; padding:12px; margin-bottom:13px; background:#1a2024; overflow-wrap:anywhere; }
+.tone-agent-model { --tone:#8ac4ff; }
+.tone-model { --tone:#c5a6ff; }
+.tone-agent-mcp { --tone:#f5bd78; }
+.tone-mcp { --tone:#a6e8b8; }
+.tone-error { --tone:#ffa69a; }
+.audit-card-heading { display:flex; justify-content:space-between; gap:8px; align-items:start; }
+.audit-card .direction { color:var(--tone); font-size:11px; }
+.audit-card time { color:var(--muted); font-size:9px; flex:none; }
+.audit-card h3 { font-size:12px; font-weight:550; margin:10px 0; }
+.audit-body { font-size:11px; line-height:1.65; white-space:pre-wrap; max-height:230px; overflow:auto; }
+.audit-detail { font-size:9px; color:var(--muted); margin-top:12px; }
+.audit-detail summary { cursor:pointer; }
+.audit-detail pre { color:var(--text); }
+.editor-card { border:1px solid var(--line); background:var(--panel); border-radius:10px; padding:22px; margin-bottom:24px; }
+.editor-card h3 { margin:0 0 12px; }
+.editor-card p { font-size:12px; line-height:1.7; }
+.button-row { display:flex; flex-wrap:wrap; gap:8px; }
+.button-row button { font-size:11px; }
+.settings-actions { margin-top:24px; }
+.server-card { align-items:start; flex-wrap:wrap; }
+.server-card > div:first-child { min-width:0; flex:1 1 260px; }
+.server-card .button-row { flex:0 1 320px; }
+.danger-button { color:#f2b0a9; }
+#external-settings { border-left:2px solid #c5a6ff; padding-left:18px; }
+input:disabled { color:var(--muted); }
+@media(min-width:1151px) { .chat-layout { grid-template-columns:minmax(300px,1fr) 400px; } }
+@media(max-width:600px) { .editor-card { padding:16px; } .header-actions { max-width:55%; } .audit-card .direction { font-size:10px; } }
+
+#settings-fields { border:0; padding:0; margin:0; min-width:0; }

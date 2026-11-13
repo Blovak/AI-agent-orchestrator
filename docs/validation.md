@@ -30,3 +30,20 @@ Testy lokálních podprocesů a socketů vyžadovaly spuštění mimo omezený C
 Screenshoty a audit testovacích konverzací zůstávají lokálně v `data/screenshots/` a databázi, mimo Git. Playwright je volitelný vývojový nástroj a není runtime závislostí aplikace.
 
 Malý model při jednom z mezikroků testování místo skutečného volání vygeneroval pouze text. Proto první verze používá čitelné aliasy nástrojů a teplotu 0; finální průchod s tímto nastavením prošel. Tento smoke test není zárukou spolehlivosti modelu pro jiné úlohy. Konkrétní uživatelovy MCP služby a OAuth nebyly ověřené ani připojené.
+
+## Verze 0.2: externí model, formulář MCP a čitelný audit
+
+`python -m pytest -q`: **14 passed**. Nové testy ověřují kompatibilní externí API, autentizační hlavičku, schválení před voláním, návaznost `tool_call_id`, převod historie mezi poskytovateli, doplnění ID starší historie, dva návrhy téhož nástroje, oprávnění a vazbu uloženého klíče na API URL a CRUD MCP serverů včetně blokování změn za běhu.
+
+`node tests/test_audit.cjs`: prošlo. Ověřeny směry komunikace, výsledek MCP, odpověď Ollamy i Chat Completions, skrytí technických událostí a správné párování i při opakovaných JSON-RPC ID po novém připojení.
+
+`scripts/smoke_extensions.py`: prošlo v Chromu. Izolovaná aplikace s dočasnou konfigurací a lokálním simulátorem externího API ověřila přes UI přidání, otestování, úpravu a odebrání MCP serveru; uložení externího připojení a klíče; schválení skutečného stdio nástroje; druhý požadavek na model s výsledkem; čtyři směry komunikace; přepínač technických událostí; mobilní rozložení a export bez testovacího klíče. Osobní konfigurace nebyla testem měněna.
+
+Skutečný placený poskytovatel zatím nebyl ověřen: uživatel nevybral službu ani neposkytl API klíč. Ověřený je protokol a celý průchod proti simulátoru; kompatibilita konkrétní služby závisí na jejích podporovaných modelech a parametrech.
+
+
+## DeepSeek
+
+Backendové testy byly rozšířené o DeepSeek s vypnutým i zapnutým Thinking režimem: kontrolují hlavičku, formát požadavku, schválení, výsledek nástroje a zachování `reasoning_content` při dalším požadavku i po uložení historie. Celkem **16 Python testů** a testy čitelného auditu v Node.
+
+Prohlížečový test nyní navíc vybírá DeepSeek, kontroluje předvyplněnou adresu, model a proměnnou klíče a ověřuje Thinking stav při nástrojovém cyklu proti lokálnímu simulátoru. Autentizace skutečného DeepSeek účtu a placené volání vyžadují uživatelův klíč a nebyly provedeny.

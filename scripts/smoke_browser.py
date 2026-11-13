@@ -19,13 +19,13 @@ with sync_playwright() as p:
     page.get_by_role("button", name="⌘ MCP servery").click()
     page.get_by_role("heading", name="Připojené MCP servery").wait_for()
     page.get_by_role("button", name="Otestovat připojení").click()
-    page.locator("#server-result").wait_for(state="visible", timeout=20000)
-    result = json.loads(page.locator("#server-result").inner_text())
-    assert {t["name"] for t in result["tools"]} == {"add", "local_time"}
+    page.locator("#server-test-result").wait_for(state="visible", timeout=20000)
+    assert "add" in page.locator("#server-test-result").inner_text()
+    assert "local_time" in page.locator("#server-test-result").inner_text()
     page.get_by_role("button", name="⚙ Nastavení").click()
-    page.get_by_role("heading", name="Vaše lokální prostředí").wait_for()
+    page.get_by_role("heading", name="Model a prostředí").wait_for()
     assert page.locator("#model").input_value() == "qwen2.5:0.5b"
-    assert json.loads(page.locator("#server-json").input_value())[0]["id"] == "demo"
+    assert page.locator("#provider").input_value() == "ollama"
     page.get_by_role("button", name="◌ Konverzace").click()
     page.locator("#prompt").fill("Sečti 28 a 47 pomocí nástroje add. Odpověz česky jednou větou.")
     page.get_by_role("button", name="Odeslat ↑").click()
