@@ -61,3 +61,9 @@ Původní lokální audit obsahoval HTTP 400: model odmítl function tools s vý
 **30 Python testů prošlo**: včetně opravy vícekrokového nástrojového cyklu GPT-6, zachování defaultu bez nástrojů, původní chyby poskytovatele bez vyzrazení klíče a změny modelu bez změny poskytovatele, klíče či serverů. Kontrolováno odmítnutí přepnutí za běhu. Node testy auditu prošly.
 
 Prohlížečový test vybírá alternativní model přímo v záhlaví, po obnovení stránky kontroluje jeho zachování a ověřuje, že oba požadavky skutečně použily nový model. Kontroluje také zablokování přepínače při čekání na schválení a rozložení na mobilu.
+
+## Profily poskytovatelů a samostatné klíče
+
+**34 Python testů prošlo**. Přibyly testy uchování několika klíčů podle poskytovatele a URL, bezpečného převodu původního jediného klíče, samostatného smazání, obnovy modelu, URL a Thinking po přepnutí i restartu a zachování globálních instrukcí a MCP serverů. Test explicitního cílení klíče ověřuje, že rozpracovaný profil nemůže přepsat či smazat klíč jiného aktivního poskytovatele. API profilů nevrací tajné hodnoty; soubory klíčů a profilů mají oprávnění 0600.
+
+Prohlížečový test prošel s novými přepínači poskytovatele a modelu v záhlaví. Pro dva poskytovatele na stejné testovací URL uložil rozdílné klíče a kontroloval, že po přepnutí odešla správná autorizační hlavička. Po obnovení stránky zůstaly volby zachované; smazání druhého klíče neovlivnilo první. Kontrolováno zablokování obou přepínačů při schvalování i mobilní rozložení. Test používal lokální simulátor a dočasná data, nikoli placené API.

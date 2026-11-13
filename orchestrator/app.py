@@ -15,7 +15,8 @@ from . import config
 from .agent import Agent
 from .mcp_client import connect, error_text, list_tools
 from .store import Store
-from .models import get_key, save_key
+from .models import delete_key, get_key, migrate_keys, save_key
+from typing import Literal
 
 STATIC = Path(__file__).parent / "static"
 
@@ -27,6 +28,7 @@ def create_app(data_dir=None):
     async def lifespan(app):
         app.state.store = Store(data_dir or config.DATA)
         app.state.agent = Agent(app.state.store)
+        migrate_keys(app.state.store.path.parent, config.load())
         app.state.store.event(None, "app.started", {})
         # In-flight work is never replayed after restart.
         yield
@@ -98,23 +100,64 @@ def create_app(data_dir=None):
         except Exception as exc:
             return info | {"available": False, "ollama": False, "error": str(exc)}
 
-    class ModelKey(BaseModel):
+    @app.get("/api/providers")
+    async def providers():
+        current = config.load()
+        return {provider: config.profile_values(settings) | {
+                    "key_configured": bool(get_key(app.state.store.path.parent, settings))}
+                for provider in config.PROVIDERS
+                for settings in [config.for_provider(current, provider)]}
+
+    class ProviderSelection(BaseModel):
+        provider: Literal["ollama", "openai_compatible", "deepseek"]
+
+    @app.put("/api/provider")
+    async def select_provider(selection: ProviderSelection):
+        if app.state.agent.active():
+            raise HTTPException(409, "Poskytovatele nelze měnit během běhu")
+        current = config.load()
+        # Migrate old single-key storage with the original provider identity.
+        migrate_keys(app.state.store.path.parent, current)
+        settings = config.for_provider(current, selection.provider)
+        config.save(settings)
+        app.state.store.event(None, "provider.selected", {"previous": current.provider, "provider": settings.provider, "model": settings.model})
+        return settings.model_dump()
+
+    class KeyScope(BaseModel):
+        provider: Literal["ollama", "openai_compatible", "deepseek"] | None = None
+        base_url: str | None = None
+
+    class ModelKey(KeyScope):
         key: str = Field(min_length=1, max_length=4096, pattern=r"^[^\s]+$")
+
+    def scoped_key_settings(scope):
+        current = config.load()
+        settings = config.for_provider(current, scope.provider) if scope and scope.provider else current
+        try:
+            if scope and scope.base_url is not None:
+                settings = config.Settings.model_validate(settings.model_dump() | {"external_base_url": scope.base_url})
+        except ValueError as exc:
+            raise HTTPException(422, "Neplatná adresa API pro ukládání klíče") from exc
+        if settings.provider == "ollama":
+            raise HTTPException(422, "Nejprve vyberte externího poskytovatele")
+        return settings
 
     @app.put("/api/model/key")
     async def set_model_key(body: ModelKey):
         if app.state.agent.active():
             raise HTTPException(409, "Klíč nelze měnit během běhu")
-        save_key(app.state.store.path.parent, config.load(), body.key)
-        app.state.store.event(None, "model.key.updated", {})
+        settings = scoped_key_settings(body)
+        save_key(app.state.store.path.parent, settings, body.key)
+        app.state.store.event(None, "model.key.updated", {"provider": settings.provider})
         return {"ok": True}
 
     @app.delete("/api/model/key")
-    async def delete_model_key():
+    async def delete_model_key(scope: KeyScope | None = None):
         if app.state.agent.active():
             raise HTTPException(409, "Klíč nelze měnit během běhu")
-        (app.state.store.path.parent / "model-key.json").unlink(missing_ok=True)
-        app.state.store.event(None, "model.key.deleted", {})
+        settings = scoped_key_settings(scope)
+        delete_key(app.state.store.path.parent, settings)
+        app.state.store.event(None, "model.key.deleted", {"provider": settings.provider})
         return {"ok": True}
 
     def editable_settings():

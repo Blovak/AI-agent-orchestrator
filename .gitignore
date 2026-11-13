@@ -4,5 +4,6 @@ __pycache__/
 *.egg-info/
 data/
 config.local.json
+provider-profiles.local.json
 .env
 *.log

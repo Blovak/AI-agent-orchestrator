@@ -16,6 +16,7 @@ from playwright.sync_api import sync_playwright, expect
 
 ROOT = Path(__file__).resolve().parent.parent
 requests = []
+discovery_keys = []
 
 
 class Provider(BaseHTTPRequestHandler):
@@ -31,6 +32,7 @@ class Provider(BaseHTTPRequestHandler):
         self.wfile.write(raw)
 
     def do_GET(self):
+        discovery_keys.append(self.headers.get("Authorization"))
         self.reply({"data": [{"id": "external-ui-test"}, {"id":"external-ui-alternative"}]})
 
     def do_POST(self):
@@ -123,6 +125,7 @@ with tempfile.TemporaryDirectory(prefix="orchestrator-ui-") as directory:
             page.get_by_role("button", name="Odeslat ↑").click()
             page.get_by_role("button", name="Schválit volání").wait_for(timeout=20000)
             assert page.locator("#quick-model").is_disabled()
+            assert page.locator("#quick-provider").is_disabled()
             page.get_by_role("button", name="Schválit volání").click()
             page.get_by_text("Dokončeno", exact=True).wait_for(timeout=20000)
             assert len(requests) == 2
@@ -140,6 +143,33 @@ with tempfile.TemporaryDirectory(prefix="orchestrator-ui-") as directory:
             page.locator("#show-technical").check()
             assert "Navázání spojení" in page.locator("#events").inner_text()
             page.locator("#show-technical").uncheck()
+            # Save a second provider at the same URL: keys must remain separate.
+            page.get_by_role("button", name="⚙ Nastavení").click()
+            page.locator("#provider").select_option("openai_compatible")
+            page.locator("#external-base-url").fill(f"http://127.0.0.1:{provider.server_port}/v1")
+            page.locator("#external-key-env").fill("ORCHESTRATOR_UI_TEST_SECOND_KEY_UNUSED")
+            page.locator("#external-key").fill("second-ui-key")
+            page.locator("#model").fill("external-ui-test")
+            page.get_by_role("button", name="Uložit nastavení", exact=True).click()
+            page.get_by_text("Nastavení uloženo.", exact=True).wait_for()
+            expect(page.locator("#quick-provider")).to_have_value("openai_compatible")
+            page.locator("#quick-provider").select_option("deepseek")
+            page.get_by_text("Poskytovatel přepnut.",exact=False).wait_for()
+            expect(page.locator("#quick-model")).to_have_value("external-ui-alternative")
+            assert discovery_keys[-1] == "Bearer ui-test-key"
+            page.locator("#quick-provider").select_option("openai_compatible")
+            page.get_by_text("Obnoven model external-ui-test",exact=False).wait_for()
+            assert discovery_keys[-1] == "Bearer second-ui-key"
+            page.reload()
+            expect(page.locator("#quick-provider")).to_have_value("openai_compatible")
+            expect(page.locator("#quick-model")).to_have_value("external-ui-test")
+            page.get_by_role("button", name="⚙ Nastavení").click()
+            page.get_by_role("button", name="Smazat klíč tohoto připojení").click()
+            page.get_by_text("Klíč tohoto připojení byl smazán.",exact=False).wait_for()
+            page.locator("#quick-provider").select_option("deepseek")
+            page.get_by_text("Obnoven model external-ui-alternative",exact=False).wait_for()
+            assert discovery_keys[-1] == "Bearer ui-test-key"
+            page.get_by_role("button", name="◌ Konverzace").click()
             out = ROOT / "data" / "screenshots"
             out.mkdir(parents=True, exist_ok=True)
             page.screenshot(path=str(out / "extensions-desktop.png"), full_page=True)
@@ -150,6 +180,7 @@ with tempfile.TemporaryDirectory(prefix="orchestrator-ui-") as directory:
                 page.get_by_role("button", name="↓ Export auditu").click()
             download.value.save_as(str(tmp / "export.jsonl"))
             assert "ui-test-key" not in (tmp / "export.jsonl").read_text()
+            assert "second-ui-key" not in (tmp / "export.jsonl").read_text()
             assert not errors, errors
             browser.close()
         print("Passed: browser MCP add/edit/test/delete, DeepSeek presets and key, Thinking state with tools, approval, both model turns, readable directions, technical toggle, mobile layout, export without key")

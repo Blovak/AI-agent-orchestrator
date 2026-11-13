@@ -634,3 +634,6 @@ input:disabled { color:var(--muted); }
 .token-note { color:var(--muted); font-size:9px; line-height:1.5; margin:8px 0 0; }
 #quick-model { width:230px; max-width:30vw; font-size:12px; border-color:#3b4943; }
 @media(max-width:600px) { .header-actions { max-width:62%; gap:6px; } #model-badge { font-size:8px; padding:5px; } #quick-model { width:140px; max-width:34vw; padding:8px 5px; font-size:10px; } .header-actions .icon-button { padding:5px 7px; } }
+#quick-provider { width:145px; font-size:12px; border-color:#3b4943; }
+@media(max-width:1000px) { header { height:auto; min-height:112px; flex-wrap:wrap; gap:12px; } .header-actions { max-width:100%; } }
+@media(max-width:600px) { .header-actions { width:100%; max-width:100%; } #quick-provider { width:120px; font-size:10px; padding:8px 5px; } #quick-model { flex:1; width:130px; max-width:none; min-width:0; } #model-badge { flex:none; } }

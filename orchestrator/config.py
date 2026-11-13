@@ -9,6 +9,8 @@ from pydantic import BaseModel, Field, model_validator
 ROOT = Path(__file__).resolve().parent.parent
 DATA = Path(os.environ.get("ORCHESTRATOR_DATA_DIR", ROOT / "data"))
 CONFIG = Path(os.environ.get("ORCHESTRATOR_CONFIG", ROOT / "config.local.json"))
+PROVIDERS = ("ollama", "openai_compatible", "deepseek")
+PROFILE_FIELDS = ("model", "ollama_url", "external_base_url", "external_api_key_env", "deepseek_thinking")
 
 
 class Server(BaseModel):
@@ -74,8 +76,37 @@ def load() -> Settings:
 
 
 def save(settings: Settings):
+    profiles = load_profiles()
+    previous = load()
+    profiles[previous.provider] = profile_values(previous)
+    profiles[settings.provider] = profile_values(settings)
+    profile_path = CONFIG.with_name("provider-profiles.local.json")
+    profile_path.parent.mkdir(parents=True, exist_ok=True)
+    profile_tmp = profile_path.with_suffix(".tmp")
+    profile_tmp.write_text(json.dumps(profiles, ensure_ascii=False, indent=2) + "\n")
+    profile_tmp.chmod(0o600)
+    profile_tmp.replace(profile_path)
     CONFIG.parent.mkdir(parents=True, exist_ok=True)
     tmp = CONFIG.with_suffix(".tmp")
     tmp.write_text(json.dumps(settings.model_dump(), ensure_ascii=False, indent=2) + "\n")
     tmp.chmod(0o600)
     tmp.replace(CONFIG)
+
+
+def load_profiles():
+    path = CONFIG.with_name("provider-profiles.local.json")
+    return json.loads(path.read_text()) if path.exists() else {}
+
+
+def profile_values(settings):
+    return {field: getattr(settings, field) for field in PROFILE_FIELDS}
+
+
+def for_provider(current: Settings, provider: str):
+    if provider not in PROVIDERS:
+        raise ValueError("Neznámý poskytovatel")
+    if current.provider == provider:
+        return current
+    defaults = Settings(provider=provider, model="gpt-6-luna") if provider == "openai_compatible" else Settings(provider=provider)
+    values = profile_values(defaults) | {key: value for key, value in load_profiles().get(provider, {}).items() if key in PROFILE_FIELDS}
+    return Settings.model_validate(current.model_dump() | values | {"provider": provider})

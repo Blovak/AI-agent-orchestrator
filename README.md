@@ -44,7 +44,9 @@ Pokud model odpoví bez volání nástroje, bude to vidět v auditu. Samotná sp
 
 ## Externí model
 
-Konkrétní model lze přepnout také **v pravém horním rohu**. Nabídka vychází ze seznamu aktuálně nastaveného poskytovatele a vždy obsahuje i uložený model. Změna se ihned uloží pro další zprávy; provider, URL, klíč, MCP servery a historie zůstanou stejné. Při aktivním běhu je přepínání zablokované i na API. Pokud poskytovatel seznam neposkytuje, vlastní ID lze dál zadat v Nastavení. Nabídka modelů sama o sobě nezaručuje jejich podporu Chat Completions a nástrojů.
+**V pravém horním rohu** lze přepínat poskytovatele (Ollama, OpenAI / jiné kompatibilní API, DeepSeek) i konkrétní model. Při změně poskytovatele se obnoví jeho poslední model, URL, název proměnné s klíčem a volba Thinking. Globální instrukce, MCP servery a konverzace zůstanou zachované. Nastavení připojení se pamatuje i po restartu.
+
+Konkrétní model lze přepnout samostatně. Nabídka vychází ze seznamu aktuálně nastaveného poskytovatele a vždy obsahuje i uložený model. Změna se ihned uloží pro další zprávy; provider, URL, klíč, MCP servery a historie zůstanou stejné. Při aktivním běhu je přepínání zablokované i na API. Pokud poskytovatel seznam neposkytuje, vlastní ID lze dál zadat v Nastavení. Nabídka modelů sama o sobě nezaručuje jejich podporu Chat Completions a nástrojů.
 
 V **Nastavení → Poskytovatel modelu → Externí API** vyplňte:
 
@@ -58,11 +60,13 @@ Implementace používá [formát OpenAI Chat Completions](https://developers.ope
 
 Pro `gpt-6-luna` a `gpt-6-sol` (včetně datovaných snapshotů) aplikace při použití nástrojů přidává `reasoning_effort: "none"`: tuto kombinaci přes Chat Completions vyžaduje [oficiální dokumentace GPT-6](https://developers.openai.com/api/docs/guides/latest-model). Bez této volby vracelo API u GPT-6 Luna HTTP 400. Volba se u těchto modelů používá pouze s nástroji; další modely ani DeepSeek nemění. Pro přemýšlení současně s nástroji je potřeba budoucí adaptér Responses API. Původní chybová zpráva poskytovatele se nyní zachovává také v události chyby běhu.
 
-Klíč z formuláře je uložený v `data/model-key.json` s oprávněními 0600, svázaný s přesnou adresou API; změna URL jej nepřenese k jinému poskytovateli. Hodnota se nevrací do UI, nastavení, Gitu ani autorizačních záznamů v auditu. Při vyplnění formuláře prázdné pole ponechá stávající klíč. Lokální klíč lze samostatně smazat. Klíč z prostředí má přednost a jeho smazání v UI prostředí nemění. Úložiště klíče není šifrované; ochranu zajišťují oprávnění souboru a zabezpečení počítače. Externí URL musí používat HTTPS, s výjimkou HTTP na localhost pro vlastní lokální kompatibilní server.
+Klíče z formuláře jsou uložené v `data/model-key.json` s oprávněními 0600, odděleně podle poskytovatele **a přesné adresy API**. Uložení nového klíče nepřepisuje ostatní připojení. Při návratu na dřívější adresu se použije její uložený klíč. Hodnota se nevrací do UI, nastavení, Gitu ani autorizačních záznamů v auditu. Při vyplnění formuláře prázdné pole ponechá stávající klíč. Tlačítko smazání odstraní pouze klíč poskytovatele a adresy zobrazených ve formuláři, ostatní klíče zachová. Klíč z prostředí má přednost a jeho smazání v UI prostředí nemění. Úložiště klíče není šifrované; ochranu zajišťují oprávnění souboru a zabezpečení počítače. Externí URL musí používat HTTPS, s výjimkou HTTP na localhost pro vlastní lokální kompatibilní server.
+
+Profily připojení jsou v `provider-profiles.local.json` vedle lokální konfigurace; soubor neobsahuje klíče, má oprávnění 0600 a Git jej ignoruje. Starší soubor s jediným klíčem se při startu automaticky převede do nového úložiště bez ztráty existující hodnoty. Klíče přepsané už dřívější verzí aplikace v úložišti nejsou a je potřeba je zadat jednou znovu. Prázdné pole při uložení zachová již uložený klíč daného připojení.
 
 ## DeepSeek
 
-V **Nastavení → Poskytovatel modelu → DeepSeek API** se předvyplní:
+V **Nastavení → Poskytovatel modelu → DeepSeek API** se obnoví uložený profil. Při prvním použití se předvyplní:
 
 - URL `https://api.deepseek.com`;
 - model `deepseek-flash`, s nabídkou `deepseek-v4-pro` a možností zadat vlastní ID;

@@ -1,6 +1,6 @@
 const $ = id => document.getElementById(id);
 const token = document.querySelector('meta[name="orchestrator-token"]').content;
-let settingsCache = null, editingServer = null;
+let settingsCache = null, editingServer = null, providerProfiles = {}, selectedProvider = 'ollama', connectionVersion = 0;
 let agentBusy = false, modelSwitchPending = false, selectedModel = '';
 let cid = null, currentRun = null, events = [], after = 0, polling = false, version = 0, messageSignature = '', approvalSignature = '';
 
@@ -100,19 +100,25 @@ async function poll() {
     agentBusy = !!result.agent_busy;
     $('send').disabled = agentBusy || modelSwitchPending; $('cancel').hidden = !busy;
     $('quick-model').disabled = agentBusy || modelSwitchPending;
+    $('quick-provider').disabled = agentBusy || modelSwitchPending;
     $('run-status').textContent = ({running:'Agent pracuje…',approval:'Čeká na schválení',completed:'Dokončeno',failed:'Běh skončil chybou — podrobnosti v logu',cancelled:'Běh zastaven'})[result.run?.status] || 'Připraveno';
   } catch(e) { notice(e.message); } finally { polling = false; }
 }
 async function health() {
   try {
-    const h = await api('/health');
+    const requestedVersion = connectionVersion;
+    const [h,profiles] = await Promise.all([api('/health'),api('/providers')]);
+    if (requestedVersion !== connectionVersion) return null;
+    providerProfiles = profiles; selectedProvider = h.provider; $('quick-provider').value = h.provider;
     const external = h.provider !== 'ollama';
-    $('model-badge').textContent = `${h.available ? '●' : '○'} ${h.provider === 'deepseek' ? 'DeepSeek' : external ? 'Externí API' : 'Ollama'}`;
+    $('model-badge').textContent = h.available ? '●' : '○';
+    $('model-badge').title = h.available ? 'Připojení ověřeno' : 'Seznam modelů se nepodařilo načíst';
     selectedModel = h.model;
     const modelNames = [...new Set([h.model, ...h.models])].sort((a,b) => a.localeCompare(b));
     $('quick-model').replaceChildren(...modelNames.map(name => { const option = element('option', '', name); option.value = name; return option; }));
     $('quick-model').value = h.model; agentBusy = h.busy;
     $('quick-model').disabled = agentBusy || modelSwitchPending;
+    $('quick-provider').disabled = agentBusy || modelSwitchPending;
     $('models').replaceChildren(...h.models.map(name => { const option = document.createElement('option'); option.value = name; return option; }));
     $('key-status').textContent = h.key_configured ? 'API klíč je k dispozici. Jeho hodnotu nezobrazujeme.' : 'Klíč není uložený ani nalezený v prostředí. API bez autentizace může fungovat i bez něj.';
     if (!h.available) notice(external ? 'Seznam modelů externího API se nepodařilo načíst. Zkontrolujte uloženou URL a klíč. Některé služby seznam modelů neposkytují.' : 'Ollama není dostupná. Spusťte ollama serve a poté obnovte stav.');
@@ -127,28 +133,20 @@ function providerFields() {
 }
 function chooseProvider() {
   const provider = $('provider').value;
+  const profile = providerProfiles[provider];
   $('external-key').value = '';
-  if (provider === 'deepseek') {
-    $('external-base-url').value = 'https://api.deepseek.com';
-    $('external-key-env').value = 'DEEPSEEK_API_KEY';
-    $('model').value = 'deepseek-flash';
-    $('models').replaceChildren(...['deepseek-flash', 'deepseek-v4-pro'].map(name => { const option = document.createElement('option'); option.value = name; return option; }));
-  } else if (provider === settingsCache?.provider) {
-    $('model').value = settingsCache.model; $('external-base-url').value = settingsCache.external_base_url; $('external-key-env').value = settingsCache.external_api_key_env;
-  } else if (provider === 'openai_compatible') {
-    $('external-base-url').value = 'https://api.openai.com/v1'; $('external-key-env').value = 'OPENAI_API_KEY'; $('model').value = ''; $('models').replaceChildren();
-  } else {
-    $('model').value = 'qwen2.5:0.5b'; $('models').replaceChildren();
-  }
-  $('key-status').textContent = 'Dostupnost klíče pro vybrané API ověříme po uložení nastavení.';
+  if (!profile) { notice('Profil poskytovatele nelze načíst. Obnovte stránku.'); return; }
+  $('external-base-url').value = profile.external_base_url; $('external-key-env').value = profile.external_api_key_env;
+  $('ollama-url').value = profile.ollama_url; $('model').value = profile.model;
+  $('deepseek-thinking').checked = profile.deepseek_thinking;
+  $('models').replaceChildren();
+  $('key-status').textContent = profile.key_configured ? 'Pro tento profil je klíč uložený nebo dostupný v prostředí. Prázdné pole jej zachová.' : 'Pro tento profil zatím není klíč uložený ani dostupný v prostředí.';
   providerFields();
 }
 async function loadSettings() {
-  const s = await api('/settings'); settingsCache = s;
-  $('provider').value = s.provider; providerFields();
-  $('model').value = s.model; $('ollama-url').value = s.ollama_url; $('system-prompt').value = s.system_prompt;
-  $('external-base-url').value = s.external_base_url; $('external-key-env').value = s.external_api_key_env;
-  $('deepseek-thinking').checked = s.deepseek_thinking;
+  const [s,profiles] = await Promise.all([api('/settings'),api('/providers')]); settingsCache = s; providerProfiles = profiles;
+  $('provider').value = s.provider; chooseProvider();
+  $('system-prompt').value = s.system_prompt;
   $('max-steps').value = s.max_steps; $('approval-timeout').value = s.approval_timeout;
   renderServers(s.servers);
 }
@@ -215,15 +213,28 @@ $('refresh').onclick = () => { notice(); health(); };
 $('quick-model').onchange = async () => {
   const wanted = $('quick-model').value;
   if (wanted === selectedModel) return;
-  modelSwitchPending = true; $('quick-model').disabled = true; $('send').disabled = true;
+  modelSwitchPending = true; connectionVersion++; $('quick-model').disabled = true; $('quick-provider').disabled = true; $('send').disabled = true;
   try {
     const result = await api('/model', {method:'PUT',body:JSON.stringify({model:wanted})});
     selectedModel = result.model;
     if (settingsCache?.provider === result.provider) settingsCache.model = result.model;
+    if (providerProfiles[result.provider]) providerProfiles[result.provider].model = result.model;
     if ($('provider').value === result.provider) $('model').value = result.model;
     notice(`Vybraný model: ${result.model}. Použije se pro další zprávu.`);
   } catch(e) { $('quick-model').value = selectedModel; notice(e.message); }
-  finally { modelSwitchPending = false; $('quick-model').disabled = agentBusy; $('send').disabled = agentBusy; }
+  finally { modelSwitchPending = false; $('quick-model').disabled = agentBusy; $('quick-provider').disabled = agentBusy; $('send').disabled = agentBusy; }
+};
+$('quick-provider').onchange = async () => {
+  const wanted = $('quick-provider').value;
+  if (wanted === selectedProvider) return;
+  modelSwitchPending = true; connectionVersion++; $('quick-provider').disabled = true; $('quick-model').disabled = true; $('send').disabled = true;
+  try {
+    await api('/provider', {method:'PUT',body:JSON.stringify({provider:wanted})});
+    selectedProvider = wanted; $('external-key').value = ''; notice();
+    await loadSettings(); const h = await health();
+    if (h?.available) notice(`Poskytovatel přepnut. Obnoven model ${h.model} a uložené připojení.`);
+  } catch(e) { $('quick-provider').value = selectedProvider; notice(e.message); }
+  finally { modelSwitchPending = false; $('quick-provider').disabled = agentBusy; $('quick-model').disabled = agentBusy; $('send').disabled = agentBusy; }
 };
 $('event-filter').onchange = renderEvents;
 $('show-technical').onchange = renderEvents;
@@ -232,7 +243,7 @@ $('server-transport').onchange = transportFields;
 $('add-server').onclick = () => editServer();
 $('server-form-cancel').onclick = () => { $('server-form').hidden = true; };
 $('check-model').onclick = async () => { notice(); const h = await health(); if (h?.available) notice('Připojení funguje. Načteno ' + h.models.length + ' modelů.'); };
-$('delete-key').onclick = async () => { try { await api('/model/key', {method:'DELETE'}); $('external-key').value = ''; await health(); notice('Lokálně uložený klíč byl smazán. Klíč z prostředí tím není změněn.'); } catch(e) { notice(e.message); } };
+$('delete-key').onclick = async () => { try { await api('/model/key', {method:'DELETE',body:JSON.stringify({provider:$('provider').value,base_url:$('external-base-url').value})}); $('external-key').value = ''; await health(); notice('Klíč tohoto připojení byl smazán. Ostatní uložené klíče a prostředí zůstávají zachované.'); } catch(e) { notice(e.message); } };
 $('server-form').onsubmit = async e => {
   e.preventDefault();
   try {
@@ -252,14 +263,18 @@ $('prompt').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComp
 $('cancel').onclick = async () => { if (currentRun) try { await api(`/runs/${currentRun.id}/cancel`, {method:'POST'}); await poll(); } catch(e) { notice(e.message); } };
 $('settings-form').onsubmit = async e => {
   e.preventDefault();
+  const changes = {provider:$('provider').value,model:$('model').value,ollama_url:$('ollama-url').value,external_base_url:$('external-base-url').value,external_api_key_env:$('external-key-env').value,deepseek_thinking:$('deepseek-thinking').checked,system_prompt:$('system-prompt').value,max_steps:Number($('max-steps').value),approval_timeout:Number($('approval-timeout').value)};
+  const key = $('external-key').value.trim();
+  modelSwitchPending = true; connectionVersion++; $('settings-fields').disabled = true; $('quick-provider').disabled = true; $('quick-model').disabled = true; $('send').disabled = true;
   try {
     const latest = await api('/settings');
-    await api('/settings', {method:'PUT', body:JSON.stringify({...latest,provider:$('provider').value,model:$('model').value,ollama_url:$('ollama-url').value,external_base_url:$('external-base-url').value,external_api_key_env:$('external-key-env').value,deepseek_thinking:$('deepseek-thinking').checked,system_prompt:$('system-prompt').value,max_steps:Number($('max-steps').value),approval_timeout:Number($('approval-timeout').value)})});
-    if ($('provider').value !== 'ollama' && $('external-key').value.trim()) {
-      await api('/model/key', {method:'PUT',body:JSON.stringify({key:$('external-key').value.trim()})}); $('external-key').value = '';
+    await api('/settings', {method:'PUT', body:JSON.stringify({...latest,...changes})});
+    if (changes.provider !== 'ollama' && key) {
+      await api('/model/key', {method:'PUT',body:JSON.stringify({key,provider:changes.provider,base_url:changes.external_base_url})}); $('external-key').value = '';
     }
     notice('Nastavení uloženo.'); await health(); await loadSettings();
   } catch(err) { notice(err.message); }
+  finally { modelSwitchPending = false; $('settings-fields').disabled = false; $('quick-provider').disabled = agentBusy; $('quick-model').disabled = agentBusy; $('send').disabled = agentBusy; }
 };
 $('export').onclick = async () => {
   if (!cid) return;

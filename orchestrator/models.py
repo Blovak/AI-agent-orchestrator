@@ -4,11 +4,30 @@ import os
 import re
 import uuid
 from pathlib import Path
+from urllib.parse import urlparse
 
 from .config import Settings
 
 
-def save_key(directory: Path, settings: Settings, key: str):
+def key_scope(settings):
+    return settings.provider + "|" + settings.external_base_url.rstrip("/")
+
+
+def read_keys(directory: Path, settings: Settings):
+    path = directory / "model-key.json"
+    if not path.exists():
+        return {}
+    data = json.loads(path.read_text())
+    if data.get("version") == 2:
+        return data["keys"]
+    # Preserve the legacy single key before any provider change or later save.
+    base = data["base_url"].rstrip("/")
+    provider = settings.provider if settings.provider != "ollama" and settings.external_base_url.rstrip("/") == base else (
+        "deepseek" if urlparse(base).hostname == "api.deepseek.com" else "openai_compatible")
+    return {provider + "|" + base: data["key"]}
+
+
+def write_keys(directory: Path, keys):
     directory.mkdir(parents=True, exist_ok=True, mode=0o700)
     path = directory / "model-key.json"
     tmp = directory / "model-key.tmp"
@@ -16,20 +35,38 @@ def save_key(directory: Path, settings: Settings, key: str):
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     os.chmod(tmp, 0o600)
     with os.fdopen(fd, "w") as file:
-        json.dump({"base_url": settings.external_base_url.rstrip("/"), "key": key}, file)
+        json.dump({"version": 2, "keys": keys}, file)
     tmp.replace(path)
 
 
+def migrate_keys(directory: Path, settings: Settings):
+    path = directory / "model-key.json"
+    if path.exists() and json.loads(path.read_text()).get("version") != 2:
+        write_keys(directory, read_keys(directory, settings))
+
+
+def save_key(directory: Path, settings: Settings, key: str):
+    keys = read_keys(directory, settings)
+    keys[key_scope(settings)] = key
+    write_keys(directory, keys)
+
+
+def delete_key(directory: Path, settings: Settings):
+    keys = read_keys(directory, settings)
+    keys.pop(key_scope(settings), None)
+    if keys:
+        write_keys(directory, keys)
+    else:
+        (directory / "model-key.json").unlink(missing_ok=True)
+
+
 def get_key(directory: Path, settings: Settings):
+    if settings.provider == "ollama":
+        return ""
     value = os.environ.get(settings.external_api_key_env, "")
     if value:
         return value
-    path = directory / "model-key.json"
-    if path.exists():
-        data = json.loads(path.read_text())
-        if data["base_url"] == settings.external_base_url.rstrip("/"):
-            return data["key"]
-    return ""
+    return read_keys(directory, settings).get(key_scope(settings), "")
 
 
 def normalize(message):

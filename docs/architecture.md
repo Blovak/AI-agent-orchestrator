@@ -54,3 +54,7 @@ Uložená historie zachovává ID volání nástrojů. Adaptér překládá argu
 `static/audit.js` vytváří lidsky čitelný pohled nad původním auditem: čtyři směry mají vlastní barvy i textové popisky. MCP odpověď se páruje s posledním odpovídajícím požadavkem podle serveru, ID zprávy a směru. Inicializace, výpisy nástrojů a duplicitní interní události jsou ve výchozím pohledu skryté. Úplný audit a export se nemění; technické podrobnosti jsou rozbalitelné. Časová osa jde od prvního kroku k poslednímu.
 
 DeepSeek má vlastní preset a ovládání Thinking režimu. `reasoning_content` se zachová v uložených zprávách a předává pouze DeepSeek adaptéru; generické Chat Completions ani Ollama tento poskytovatelský parametr nedostávají.
+
+## Profily a uchování klíčů
+
+Aktivní nastavení zůstává v `config.local.json`. Každé uložení si navíc pamatuje připojovací část profilu podle poskytovatele v `provider-profiles.local.json`. Přepnutí přes `/api/provider` obnoví tento profil a zachová globální nastavení. Klíče jsou oddělené v privátním `data/model-key.json` verze 2 podle dvojice poskytovatel + URL. Migrace starého jediného klíče probíhá před obsluhou požadavků. Uložení a smazání klíče podporuje explicitní cíl, aby úprava rozpracovaného profilu neměnila klíč jiného aktivního poskytovatele. API vrací jen stav dostupnosti klíče, nikdy jeho hodnotu.
