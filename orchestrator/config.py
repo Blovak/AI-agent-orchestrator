@@ -1,0 +1,63 @@
+import json
+import os
+from pathlib import Path
+from typing import Literal
+from urllib.parse import urlparse
+
+from pydantic import BaseModel, Field, model_validator
+
+ROOT = Path(__file__).resolve().parent.parent
+DATA = Path(os.environ.get("ORCHESTRATOR_DATA_DIR", ROOT / "data"))
+CONFIG = Path(os.environ.get("ORCHESTRATOR_CONFIG", ROOT / "config.local.json"))
+
+
+class Server(BaseModel):
+    id: str = Field(pattern=r"^[a-zA-Z0-9_-]{1,40}$")
+    name: str = Field(min_length=1, max_length=120)
+    transport: Literal["stdio", "streamable_http"] = "stdio"
+    command: str = ""
+    args: list[str] = []
+    url: str = ""
+    env: dict[str, str] = {}  # values are names of environment variables, never secrets
+    headers: dict[str, str] = {}  # same indirection for HTTP headers
+    enabled: bool = True
+    require_approval: bool = True
+
+    @model_validator(mode="after")
+    def valid_transport(self):
+        if self.transport == "stdio" and not self.command:
+            raise ValueError("stdio vyžaduje command")
+        if self.transport == "streamable_http" and urlparse(self.url).scheme not in ("http", "https"):
+            raise ValueError("HTTP transport vyžaduje http(s) URL")
+        return self
+
+
+class Settings(BaseModel):
+    model: str = Field(default="qwen2.5:0.5b", min_length=1, max_length=120)
+    ollama_url: str = "http://127.0.0.1:11434"
+    system_prompt: str = "Jsi lokální asistent. Odpovídej česky."
+    max_steps: int = Field(default=12, ge=1, le=40)
+    approval_timeout: int = Field(default=300, ge=10, le=3600)
+    servers: list[Server] = []
+
+    @model_validator(mode="after")
+    def validate_settings(self):
+        parsed = urlparse(self.ollama_url)
+        if parsed.scheme != "http" or parsed.hostname not in ("localhost", "127.0.0.1", "::1") or parsed.username:
+            raise ValueError("Ollama musí běžet na lokálním http://localhost nebo 127.0.0.1")
+        if len({s.id for s in self.servers}) != len(self.servers):
+            raise ValueError("ID MCP serverů musí být jedinečná")
+        return self
+
+
+def load() -> Settings:
+    path = CONFIG if CONFIG.exists() else ROOT / "config.example.json"
+    return Settings.model_validate_json(path.read_text())
+
+
+def save(settings: Settings):
+    CONFIG.parent.mkdir(parents=True, exist_ok=True)
+    tmp = CONFIG.with_suffix(".tmp")
+    tmp.write_text(json.dumps(settings.model_dump(), ensure_ascii=False, indent=2) + "\n")
+    tmp.chmod(0o600)
+    tmp.replace(CONFIG)
