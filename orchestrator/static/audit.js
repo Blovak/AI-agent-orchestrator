@@ -57,7 +57,8 @@ function auditEntry(event, allEvents) {
   const entry = (direction, title, body = '', tone = 'system', technical = false) => ({direction, title, body: text(body), tone, technical});
   if (event.kind === 'llm.request') {
     const last = p.messages?.at(-1);
-    return entry('Agent → Model', `Požadavek na model ${p.model || ''}`, `${p.provider === 'deepseek' ? 'DeepSeek API' : p.provider === 'openai_compatible' ? 'Externí API' : 'Lokální Ollama'} · ${p.messages?.length || 0} zpráv v kontextu · ${p.tools?.length || 0} dostupných nástrojů\n${last?.role === 'tool' ? 'Předávám výsledek nástroje:\n' : 'Poslední zpráva:\n'}${text(last?.content || '')}`, 'agent-model');
+    const reasoning = p.reasoning_effort === 'none' ? '\nPřemýšlení vypnuto pro kompatibilitu nástrojů s Chat Completions.' : '';
+    return entry('Agent → Model', `Požadavek na model ${p.model || ''}`, `${p.provider === 'deepseek' ? 'DeepSeek API' : p.provider === 'openai_compatible' ? 'Externí API' : 'Lokální Ollama'} · ${p.messages?.length || 0} zpráv v kontextu · ${p.tools?.length || 0} dostupných nástrojů${reasoning}\n${last?.role === 'tool' ? 'Předávám výsledek nástroje:\n' : 'Poslední zpráva:\n'}${text(last?.content || '')}`, 'agent-model');
   }
   if (event.kind === 'llm.response') {
     let data; try { data = typeof p.body === 'string' ? JSON.parse(p.body) : p.body; } catch { data = {}; }

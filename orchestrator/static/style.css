@@ -632,3 +632,5 @@ input:disabled { color:var(--muted); }
 .token-stats span { display:block; font-size:9px; color:var(--muted); margin-bottom:4px; }
 .token-stats strong { font-size:12px; font-weight:550; font-variant-numeric:tabular-nums; }
 .token-note { color:var(--muted); font-size:9px; line-height:1.5; margin:8px 0 0; }
+#quick-model { width:230px; max-width:30vw; font-size:12px; border-color:#3b4943; }
+@media(max-width:600px) { .header-actions { max-width:62%; gap:6px; } #model-badge { font-size:8px; padding:5px; } #quick-model { width:140px; max-width:34vw; padding:8px 5px; font-size:10px; } .header-actions .icon-button { padding:5px 7px; } }

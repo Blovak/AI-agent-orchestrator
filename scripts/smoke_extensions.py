@@ -12,7 +12,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import httpx
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import sync_playwright, expect
 
 ROOT = Path(__file__).resolve().parent.parent
 requests = []
@@ -31,7 +31,7 @@ class Provider(BaseHTTPRequestHandler):
         self.wfile.write(raw)
 
     def do_GET(self):
-        self.reply({"data": [{"id": "external-ui-test"}]})
+        self.reply({"data": [{"id": "external-ui-test"}, {"id":"external-ui-alternative"}]})
 
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
@@ -114,13 +114,19 @@ with tempfile.TemporaryDirectory(prefix="orchestrator-ui-") as directory:
             assert page.locator("#external-key").input_value() == ""
             page.get_by_role("button", name="Ověřit připojení", exact=True).click()
             page.get_by_text("Připojení funguje.", exact=False).wait_for()
+            page.locator("#quick-model").select_option("external-ui-alternative")
+            page.get_by_text("Vybraný model: external-ui-alternative.",exact=False).wait_for()
+            page.reload()
+            expect(page.locator("#quick-model")).to_have_value("external-ui-alternative")
             page.get_by_role("button", name="＋ Nová konverzace").click()
             page.locator("#prompt").fill("Sečti 28 a 47.")
             page.get_by_role("button", name="Odeslat ↑").click()
             page.get_by_role("button", name="Schválit volání").wait_for(timeout=20000)
+            assert page.locator("#quick-model").is_disabled()
             page.get_by_role("button", name="Schválit volání").click()
             page.get_by_text("Dokončeno", exact=True).wait_for(timeout=20000)
             assert len(requests) == 2
+            assert all(request["model"] == "external-ui-alternative" for request in requests)
             for direction in ["Agent → Model", "Model → Agent", "Agent → MCP · demo", "MCP · demo → Agent"]:
                 assert page.locator(".direction").filter(has_text=direction).count() > 0, direction
             assert "Výsledek nástroje add" in page.locator("#events").inner_text()

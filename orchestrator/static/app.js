@@ -1,6 +1,7 @@
 const $ = id => document.getElementById(id);
 const token = document.querySelector('meta[name="orchestrator-token"]').content;
 let settingsCache = null, editingServer = null;
+let agentBusy = false, modelSwitchPending = false, selectedModel = '';
 let cid = null, currentRun = null, events = [], after = 0, polling = false, version = 0, messageSignature = '', approvalSignature = '';
 
 async function api(path, options = {}) {
@@ -96,7 +97,9 @@ async function poll() {
     renderMessages(result.messages); renderApprovals(result.run);
     if (result.events.length) { events.push(...result.events); after = result.events.at(-1).id; renderEvents(); }
     const busy = result.run && ['running','approval'].includes(result.run.status);
-    $('send').disabled = !!busy; $('cancel').hidden = !busy;
+    agentBusy = !!result.agent_busy;
+    $('send').disabled = agentBusy || modelSwitchPending; $('cancel').hidden = !busy;
+    $('quick-model').disabled = agentBusy || modelSwitchPending;
     $('run-status').textContent = ({running:'Agent pracuje…',approval:'Čeká na schválení',completed:'Dokončeno',failed:'Běh skončil chybou — podrobnosti v logu',cancelled:'Běh zastaven'})[result.run?.status] || 'Připraveno';
   } catch(e) { notice(e.message); } finally { polling = false; }
 }
@@ -104,7 +107,12 @@ async function health() {
   try {
     const h = await api('/health');
     const external = h.provider !== 'ollama';
-    $('model-badge').textContent = `${h.available ? '●' : '○'} ${h.provider === 'deepseek' ? 'DeepSeek' : external ? 'Externí API' : 'Ollama'} · ${h.model}`;
+    $('model-badge').textContent = `${h.available ? '●' : '○'} ${h.provider === 'deepseek' ? 'DeepSeek' : external ? 'Externí API' : 'Ollama'}`;
+    selectedModel = h.model;
+    const modelNames = [...new Set([h.model, ...h.models])].sort((a,b) => a.localeCompare(b));
+    $('quick-model').replaceChildren(...modelNames.map(name => { const option = element('option', '', name); option.value = name; return option; }));
+    $('quick-model').value = h.model; agentBusy = h.busy;
+    $('quick-model').disabled = agentBusy || modelSwitchPending;
     $('models').replaceChildren(...h.models.map(name => { const option = document.createElement('option'); option.value = name; return option; }));
     $('key-status').textContent = h.key_configured ? 'API klíč je k dispozici. Jeho hodnotu nezobrazujeme.' : 'Klíč není uložený ani nalezený v prostředí. API bez autentizace může fungovat i bez něj.';
     if (!h.available) notice(external ? 'Seznam modelů externího API se nepodařilo načíst. Zkontrolujte uloženou URL a klíč. Některé služby seznam modelů neposkytují.' : 'Ollama není dostupná. Spusťte ollama serve a poté obnovte stav.');
@@ -204,6 +212,19 @@ function view(name) {
 document.querySelectorAll('.nav').forEach(b => b.onclick = () => view(b.dataset.view));
 $('new-chat').onclick = () => newChat().catch(e => notice(e.message));
 $('refresh').onclick = () => { notice(); health(); };
+$('quick-model').onchange = async () => {
+  const wanted = $('quick-model').value;
+  if (wanted === selectedModel) return;
+  modelSwitchPending = true; $('quick-model').disabled = true; $('send').disabled = true;
+  try {
+    const result = await api('/model', {method:'PUT',body:JSON.stringify({model:wanted})});
+    selectedModel = result.model;
+    if (settingsCache?.provider === result.provider) settingsCache.model = result.model;
+    if ($('provider').value === result.provider) $('model').value = result.model;
+    notice(`Vybraný model: ${result.model}. Použije se pro další zprávu.`);
+  } catch(e) { $('quick-model').value = selectedModel; notice(e.message); }
+  finally { modelSwitchPending = false; $('quick-model').disabled = agentBusy; $('send').disabled = agentBusy; }
+};
 $('event-filter').onchange = renderEvents;
 $('show-technical').onchange = renderEvents;
 $('provider').onchange = chooseProvider;

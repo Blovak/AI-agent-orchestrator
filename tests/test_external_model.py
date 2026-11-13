@@ -28,9 +28,10 @@ def test_external_validation_and_old_config():
     assert Settings(provider="openai_compatible", external_base_url="http://127.0.0.1:9000/v1")
 
 
-@pytest.mark.parametrize("provider,thinking", [("openai_compatible", False), ("deepseek", False), ("deepseek", True)])
-async def test_external_agent_auth_tool_ids_and_approval(tmp_path, monkeypatch, provider, thinking):
-    settings = Settings(provider=provider, deepseek_thinking=thinking, model="external-test", external_base_url="https://model.example/v1", servers=[demo()])
+@pytest.mark.parametrize("provider,thinking,model", [("openai_compatible", False, "external-test"), ("deepseek", False, "external-test"), ("deepseek", True, "external-test"),
+    ("openai_compatible", False, "gpt-6-luna"), ("openai_compatible", False, "gpt-6-sol-2026-10-01")])
+async def test_external_agent_auth_tool_ids_and_approval(tmp_path, monkeypatch, provider, thinking, model):
+    settings = Settings(provider=provider, deepseek_thinking=thinking, model=model, external_base_url="https://model.example/v1", servers=[demo()])
     monkeypatch.delenv(settings.external_api_key_env, raising=False)
     save_key(tmp_path, settings, "secret-test-value")
     requests = []
@@ -42,6 +43,10 @@ async def test_external_agent_auth_tool_ids_and_approval(tmp_path, monkeypatch, 
         body = json.loads(request.content)
         requests.append(body)
         assert "options" not in body
+        if model.startswith("gpt-6-"):
+            assert body.get("reasoning_effort") == "none", "Original GPT-6 tools request would be rejected with HTTP 400"
+        else:
+            assert "reasoning_effort" not in body
         if provider == "deepseek":
             assert body["thinking"]["type"] == ("enabled" if thinking else "disabled")
         else:
@@ -150,3 +155,25 @@ def test_server_crud_validation_and_busy_guard(tmp_path, monkeypatch):
         assert client.delete("/api/servers/extra").status_code == 200
         assert client.delete("/api/servers/extra").status_code == 404
         assert len(client.get("/api/settings").json()["servers"]) == 1
+
+
+def test_quick_model_selection_preserves_provider_key_and_servers(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "CONFIG", tmp_path / "config.json")
+    app = create_app(tmp_path / "data")
+    with TestClient(app) as client:
+        auth(client)
+        settings = client.get("/api/settings").json()
+        settings.update(provider="openai_compatible",model="gpt-6-luna")
+        client.put("/api/settings",json=settings).raise_for_status()
+        client.put("/api/model/key",json={"key":"saved-test-key"}).raise_for_status()
+        key_file = (tmp_path / "data" / "model-key.json").read_bytes()
+        result = client.put("/api/model",json={"model":"another-model"})
+        assert result.json() == {"provider":"openai_compatible","model":"another-model"}
+        assert client.get("/api/settings").json() == settings | {"model":"another-model"}
+        assert (tmp_path / "data" / "model-key.json").read_bytes() == key_file
+        assert client.put("/api/model",json={"model":" "}).status_code == 422
+        fake_run = Run("busy","cid")
+        app.state.agent.runs["busy"] = fake_run
+        assert client.put("/api/model",json={"model":"blocked"}).status_code == 409
+        assert client.get("/api/settings").json()["model"] == "another-model"
+        fake_run.status = "completed"

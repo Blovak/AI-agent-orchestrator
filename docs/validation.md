@@ -53,3 +53,11 @@ Prohlížečový test nyní navíc vybírá DeepSeek, kontroluje předvyplněnou
 **25 Python testů prošlo**. Přibylo ověření normalizace Ollama a kompatibilního API, skutečných nul, chybějících a neplatných hodnot, dopočtu celku, nezdvojení cache/reasoning tokenů a neúplných součtů. Integrační testy externích modelů kontrolují korelaci požadavku s odpovědí a součet dvou volání bez dvojího započtení.
 
 Node testy prošly včetně doplnění metrik ze starších logů, párování požadavku a odpovědi, součtu běhu, chybějící odpovědi a hranice mezi dvěma běhy. Prohlížečový test proti simulátoru ověřil metriky volání (100 vstup, 20 výstup, 120 celkem), součet dvou volání (200 / 40 / 240), pomlčky u MCP a mobilní rozložení.
+
+## Oprava GPT-6 Luna a výběr modelu v záhlaví
+
+Původní lokální audit obsahoval HTTP 400: model odmítl function tools s výchozím reasoning effort přes `/chat/completions`. Oprava doplňuje `reasoning_effort: none` pro GPT-6 Luna / Sol s nástroji. Ověřeno proti skutečnému nakonfigurovanému GPT-6 Luna: oba požadavky vrátily HTTP 200, skutečný demo nástroj provedl součet a finální odpověď obsahovala 75. Audit ověření je v lokální historii, konverzace `2a849797497c4329b6472bc4f3d7e172`.
+
+**30 Python testů prošlo**: včetně opravy vícekrokového nástrojového cyklu GPT-6, zachování defaultu bez nástrojů, původní chyby poskytovatele bez vyzrazení klíče a změny modelu bez změny poskytovatele, klíče či serverů. Kontrolováno odmítnutí přepnutí za běhu. Node testy auditu prošly.
+
+Prohlížečový test vybírá alternativní model přímo v záhlaví, po obnovení stránky kontroluje jeho zachování a ověřuje, že oba požadavky skutečně použily nový model. Kontroluje také zablokování přepínače při čekání na schválení a rozložení na mobilu.

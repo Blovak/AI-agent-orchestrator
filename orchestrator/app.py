@@ -67,13 +67,27 @@ def create_app(data_dir=None):
         app.state.store.event(None, "settings.updated", settings.model_dump())
         return {"ok": True}
 
+    class ModelSelection(BaseModel):
+        model: str = Field(min_length=1, max_length=120, pattern=r"^\S(?:.*\S)?$")
+
+    @app.put("/api/model")
+    async def select_model(selection: ModelSelection):
+        if app.state.agent.active():
+            raise HTTPException(409, "Model nelze měnit během běhu. Vyčkejte na dokončení nebo běh zastavte.")
+        settings = config.load()
+        previous = settings.model
+        settings.model = selection.model
+        config.save(settings)
+        app.state.store.event(None, "model.selected", {"provider": settings.provider, "previous": previous, "model": settings.model})
+        return {"model": settings.model, "provider": settings.provider}
+
     @app.get("/api/health")
     async def health():
         settings = config.load()
         external = settings.provider != "ollama"
         key = get_key(app.state.store.path.parent, settings) if external else ""
         base = settings.external_base_url if external else settings.ollama_url
-        info = {"provider": settings.provider, "model": settings.model, "key_configured": bool(key), "models": []}
+        info = {"provider": settings.provider, "model": settings.model, "key_configured": bool(key), "models": [], "busy": app.state.agent.active()}
         try:
             async with httpx.AsyncClient(timeout=4, trust_env=False) as client:
                 response = await client.get(base.rstrip("/") + ("/models" if external else "/api/tags"),
@@ -159,7 +173,8 @@ def create_app(data_dir=None):
     async def conversation(cid: str, after: int = 0):
         require_conversation(cid)
         run = app.state.agent.current(cid)
-        return {"messages": app.state.store.messages(cid), "events": app.state.store.events(cid, after), "run": run.public() if run else None}
+        return {"messages": app.state.store.messages(cid), "events": app.state.store.events(cid, after), "run": run.public() if run else None,
+                "agent_busy": app.state.agent.active()}
 
     class Message(BaseModel):
         content: str = Field(min_length=1, max_length=32000)

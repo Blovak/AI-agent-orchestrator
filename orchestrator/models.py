@@ -1,6 +1,7 @@
 """Provider adapters. Stored history has provider-neutral tool calls and IDs."""
 import json
 import os
+import re
 import uuid
 from pathlib import Path
 
@@ -102,6 +103,10 @@ async def chat(client, settings, directory, messages, tools, log):
     payload = {"model": settings.model, "messages": wire_messages(messages, external, settings.provider == "deepseek"), "stream": False}
     if tools:
         payload["tools"] = tools
+        # These GPT-6 Chat Completions models reject function tools with their
+        # default reasoning effort. Other providers/models keep their defaults.
+        if settings.provider == "openai_compatible" and re.fullmatch(r"gpt-6-(?:luna|sol)(?:-\d{4}-\d{2}-\d{2})?", settings.model):
+            payload["reasoning_effort"] = "none"
     if not external:
         payload["options"] = {"temperature": 0}
     elif settings.provider == "deepseek":
@@ -121,6 +126,9 @@ async def chat(client, settings, directory, messages, tools, log):
     usage = token_usage(data if isinstance(data, dict) else {}, external)
     log("llm.response", {"status": response.status_code, "body": body, "provider": settings.provider, "model": settings.model,
                          "request_id": request_id, "usage": usage})
-    response.raise_for_status()
+    if response.is_error:
+        error = data.get("error") if isinstance(data, dict) else None
+        detail = error.get("message") if isinstance(error, dict) else error
+        raise RuntimeError(f"Model {settings.model}: HTTP {response.status_code} — {str(detail or response.reason_phrase)[:2000]}")
     data = json.loads(body)
     return normalize(data["choices"][0]["message"] if external else data["message"])
