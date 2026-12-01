@@ -42,7 +42,7 @@ class Settings(BaseModel):
     external_api_key_env: str = Field(default="OPENAI_API_KEY", pattern=r"^[A-Za-z_][A-Za-z0-9_]*$")
     deepseek_thinking: bool = False
     system_prompt: str = "Jsi lokální asistent. Odpovídej česky."
-    max_steps: int = Field(default=12, ge=1, le=40)
+    max_steps: int = Field(default=12, ge=1)
     approval_timeout: int = Field(default=300, ge=10, le=3600)
     servers: list[Server] = []
 

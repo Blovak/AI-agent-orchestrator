@@ -18,7 +18,9 @@ body {
   background:var(--bg);
   color:var(--text);
   display:flex;
-  min-height:100vh
+  height:100vh;
+  height:100dvh;
+  overflow:hidden
 }
 button,input,textarea,select {
   font:inherit
@@ -141,9 +143,13 @@ nav {
 }
 main {
   min-width:0;
-  flex:1
+  min-height:0;
+  flex:1;
+  display:flex;
+  flex-direction:column
 }
 header {
+  flex-shrink:0;
   height:112px;
   padding:24px 34px;
   border-bottom:1px solid var(--line);
@@ -181,15 +187,19 @@ h1 {
 .chat-layout {
   display:grid;
   grid-template-columns:minmax(300px,1fr) 360px;
-  height:calc(100vh - 112px)
+  flex:1;
+  min-height:0;
+  overflow:hidden
 }
 .chat-panel {
   min-width:0;
+  min-height:0;
   display:flex;
   flex-direction:column;
   padding:0 28px
 }
 .chat-toolbar {
+  flex-shrink:0;
   height:60px;
   display:flex;
   align-items:center;
@@ -207,7 +217,7 @@ h1 {
   flex:1;
   overflow:auto;
   padding:22px 0;
-  min-height:150px
+  min-height:0
 }
 .welcome {
   max-width:480px;
@@ -270,6 +280,7 @@ h1 {
   font-size:11px
 }
 #composer {
+  flex-shrink:0;
   background:#1b2226;
   border:1px solid #3b4943;
   border-radius:12px;
@@ -308,6 +319,7 @@ textarea:focus,input:focus,select:focus {
   color:var(--muted)
 }
 .footnote {
+  flex-shrink:0;
   color:#68767d;
   font-size:9px;
   text-align:center;
@@ -395,6 +407,8 @@ select {
   color:#f1a196
 }
 .content-view {
+  overflow:auto;
+  min-height:0;
   padding:36px;
   max-width:1100px
 }
@@ -467,6 +481,9 @@ label {
   margin-right:8px
 }
 #notice {
+  flex-shrink:0;
+  max-height:15dvh;
+  overflow:auto;
   padding:12px 34px;
   background:#383026;
   color:#f3dba0;
@@ -507,18 +524,20 @@ label {
   .chat-layout {
     display:flex;
     flex-direction:column;
-    height:auto
   }
   .chat-panel {
-    min-height:calc(100vh - 112px)
+    flex:1;
+    min-height:0
   }
   #messages {
-    max-height:55vh
+    max-height:none
   }
   .audit-panel {
     border-top:1px solid var(--line);
     border-left:0;
-    max-height:500px
+    flex:0 1 22%;
+    min-height:0;
+    max-height:180px
   }
   .brand span {
     font-size:10px
@@ -529,9 +548,11 @@ label {
 }
 @media(max-width:600px) {
   body {
-    display:block
+    display:flex;
+    flex-direction:column
   }
   .sidebar {
+    flex-shrink:0;
     position:static;
     width:100%;
     height:auto;
@@ -578,7 +599,7 @@ label {
     font-size:20px
   }
   .chat-panel {
-    min-height:calc(100vh - 215px);
+    min-height:0;
     padding:0 16px
   }
   .welcome {
@@ -637,3 +658,12 @@ input:disabled { color:var(--muted); }
 #quick-provider { width:145px; font-size:12px; border-color:#3b4943; }
 @media(max-width:1000px) { header { height:auto; min-height:112px; flex-wrap:wrap; gap:12px; } .header-actions { max-width:100%; } }
 @media(max-width:600px) { .header-actions { width:100%; max-width:100%; } #quick-provider { width:120px; font-size:10px; padding:8px 5px; } #quick-model { flex:1; width:130px; max-width:none; min-width:0; } #model-badge { flex:none; } }
+
+#approvals { flex-shrink:0; max-height:25%; overflow:auto; }
+.message-metrics { white-space:normal; background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:12px; margin-top:14px; }
+.message-metrics h3 { font-size:11px; font-weight:550; margin:0; color:var(--muted); }
+.message-metrics .token-note { font-size:11px; }
+.message-metrics .cost { color:var(--green); font-size:12px; margin:10px 0 0; }
+.message-metrics a { color:var(--green); }
+@media(max-height:650px) { .footnote { display:none; } #prompt { min-height:40px; height:48px; max-height:90px; } .chat-toolbar { height:40px; } #composer { padding:10px; } }
+@media(max-width:600px) { header { min-height:0; padding:10px 16px; gap:8px; } header .eyebrow { display:none; } .footnote { margin:8px 0; } .chat-toolbar { height:40px; } }

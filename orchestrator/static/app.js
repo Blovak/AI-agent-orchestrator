@@ -44,9 +44,36 @@ function renderMessages(messages) {
     if (m.role === 'tool') { try { const data = JSON.parse(content); content = data.error || auditText(data); } catch {} }
     if (content) box.append(document.createTextNode(content));
     if (m.tool_calls?.length) box.append(element('p', 'tool-calls', `Model navrhuje nástroje: ${m.tool_calls.map(c => c.function.name.replace(/_[a-f0-9]{8}$/, '').replace('__', ' / ')).join(', ')}`));
+    if (m.role === 'assistant') {
+      const metrics = m.metrics;
+      if (metrics) {
+        box.append(messageMetrics('Toto volání · ' + metrics.model, metrics.usage, metrics.cost));
+        if (metrics.query) box.append(messageMetrics('Celý dotaz včetně kroků s nástroji', metrics.query.usage, metrics.query.cost));
+      } else box.append(element('p', 'token-note', 'Statistika této starší odpovědi není uložená u zprávy; dostupné údaje najdete v komunikačním logu.'));
+    }
     $('messages').append(box);
   }
   if (nearBottom) $('messages').scrollTop = $('messages').scrollHeight;
+}
+function messageMetrics(title, usage = {}, cost) {
+  const panel = element('section', 'message-metrics');
+  panel.append(element('h3', '', title));
+  const stats = element('div', 'token-stats');
+  for (const [key, label] of [['total_tokens','Tokenů celkem'],['input_tokens','Vstup'],['output_tokens','Výstup']]) {
+    const cell = element('div'); cell.append(element('span','',label), element('strong','',usage[key] == null ? '—' : usage[key].toLocaleString('cs-CZ'))); stats.append(cell);
+  }
+  panel.append(stats);
+  if (usage.requests != null) panel.append(element('p','token-note',`${usage.requests} volání modelu${usage.complete ? '' : ' · Neúplné údaje o spotřebě'}`));
+  panel.append(element('p','cost',costText(cost)), element('p','token-note',cost?.note || 'Cena není dostupná.'));
+  if (cost?.source) {
+    const a = element('a','token-note',`Ceník ověřen ${cost.checked}`); a.href = cost.source; a.target = '_blank'; a.rel = 'noopener noreferrer'; panel.append(a);
+  }
+  return panel;
+}
+function costText(cost) {
+  if (cost?.min_usd == null || cost?.max_usd == null) return 'Cena: nedostupná';
+  const money = value => value.toLocaleString('cs-CZ', {minimumFractionDigits:2,maximumFractionDigits:8});
+  return `Cena API (odhad): ${money(cost.min_usd)}${cost.max_usd !== cost.min_usd ? '–' + money(cost.max_usd) : ''} USD`;
 }
 function renderEvents() {
   const filter = $('event-filter').value;

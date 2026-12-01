@@ -90,6 +90,10 @@ async def test_external_agent_auth_tool_ids_and_approval(tmp_path, monkeypatch, 
     assert sent[0]["request_id"] != sent[1]["request_id"]
     summary = next(e["payload"]["usage"] for e in events if e["kind"] == "run.finished")
     assert summary == {"input_tokens": 300, "output_tokens": 50, "total_tokens": 350, "requests": 2, "complete": True}
+    final = store.messages(cid)[-1]["metrics"]
+    assert final["usage"]["total_tokens"] == 230
+    assert final["query"]["usage"] == summary
+    assert final["model"] == settings.model
     assert "secret-test-value" not in "".join(store.export(cid))
     local_history = wire_messages(store.messages(cid), external=False)
     assert isinstance(local_history[1]["tool_calls"][0]["function"]["arguments"], dict)

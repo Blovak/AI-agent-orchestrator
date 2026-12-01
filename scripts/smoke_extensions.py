@@ -45,7 +45,7 @@ class Provider(BaseHTTPRequestHandler):
         if body["messages"][-1]["role"] == "tool":
             assert body["messages"][-1]["tool_call_id"] == "ui-call-1"
             assert body["messages"][-2]["reasoning_content"] == "synthetic-deepseek-state"
-            message = {"role": "assistant", "content": "Výsledek je 75."}
+            message = {"role": "assistant", "content": "Výsledek je 75.\n" + "Dlouhý výstup pro ověření posouvání konverzace.\n" * 180}
         else:
             tool = next(t for t in body["tools"] if "/ add]" in t["function"]["description"])
             message = {"role": "assistant", "content": None, "tool_calls": [{"id": "ui-call-1", "type": "function", "function": {"name": tool["function"]["name"], "arguments": '{"a":28,"b":47}'}}]}
@@ -139,6 +139,21 @@ with tempfile.TemporaryDirectory(prefix="orchestrator-ui-") as directory:
             assert page.locator(".tone-mcp .token-stats").first.inner_text().split() == ["Celkem","—","Vstup","—","Výstup","—"]
             total_card = page.locator(".audit-card").filter(has=page.get_by_role("heading",name="Běh dokončen",exact=True))
             assert total_card.locator(".token-stats").inner_text().split() == ["Celkem","240","Vstup","200","Výstup","40"]
+            query_stats = page.locator(".message.assistant").last.locator(".message-metrics").last
+            assert "240" in query_stats.inner_text()
+            assert "200" in query_stats.inner_text()
+            assert "Cena: nedostupná" in query_stats.inner_text()  # custom simulator has no official rates
+            page.reload()
+            expect(page.locator(".message.assistant").last.locator(".message-metrics").last).to_contain_text("240")
+            for width, height in [(1440,1000),(1024,768),(800,700),(390,844),(390,600)]:
+                page.set_viewport_size({"width":width,"height":height})
+                for target in ["#composer", "#send"]:
+                    rect = page.locator(target).bounding_box()
+                    assert rect["y"] >= 0 and rect["y"] + rect["height"] <= height, (width,height,target,rect)
+                assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+                assert page.locator("#messages").evaluate("e => e.scrollHeight > e.clientHeight")
+                page.locator("#messages").evaluate("e => e.scrollTop = e.scrollHeight")
+            page.set_viewport_size({"width":1440,"height":1000})
             assert "Navázání spojení" not in page.locator("#events").inner_text()
             page.locator("#show-technical").check()
             assert "Navázání spojení" in page.locator("#events").inner_text()

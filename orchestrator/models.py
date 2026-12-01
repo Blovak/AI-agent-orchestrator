@@ -7,6 +7,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from .config import Settings
+from .pricing import estimate
 
 
 def key_scope(settings):
@@ -161,11 +162,14 @@ async def chat(client, settings, directory, messages, tools, log):
     except ValueError:
         data = {}
     usage = token_usage(data if isinstance(data, dict) else {}, external)
+    cost = estimate(settings, usage, data if isinstance(data, dict) else {})
     log("llm.response", {"status": response.status_code, "body": body, "provider": settings.provider, "model": settings.model,
-                         "request_id": request_id, "usage": usage})
+                         "request_id": request_id, "usage": usage, "cost": cost})
     if response.is_error:
         error = data.get("error") if isinstance(data, dict) else None
         detail = error.get("message") if isinstance(error, dict) else error
         raise RuntimeError(f"Model {settings.model}: HTTP {response.status_code} — {str(detail or response.reason_phrase)[:2000]}")
     data = json.loads(body)
-    return normalize(data["choices"][0]["message"] if external else data["message"])
+    message = normalize(data["choices"][0]["message"] if external else data["message"])
+    message["metrics"] = {"usage": usage, "cost": cost, "model": settings.model, "provider": settings.provider}
+    return message

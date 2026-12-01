@@ -115,6 +115,12 @@ Hodnoty v `env` a `headers` jsou **názvy proměnných prostředí**, nikoli př
 
 ## Audit a soukromí
 
+Pole pro zprávu zůstává v dostupné výšce okna. Posouvá se obsah konverzace a samostatně komunikační log; na úzkých obrazovkách je log pod konverzací. Dlouhé odpovědi, rozbalené technické detaily ani schvalování nevytlačí vstup mimo obrazovku.
+
+Pod každou novou odpovědí modelu jsou vstupní, výstupní a celkové tokeny konkrétního volání. Poslední odpověď navíc obsahuje součet **celého dotazu**, včetně všech volání modelu při použití MCP nástrojů. Statistiky se ukládají spolu se zprávou, přežijí restart a nevstupují do kontextu modelu. U starších zpráv jsou původní údaje dál dostupné v komunikačním logu.
+
+Cena je **odhad v USD**, nikoli fakturovaná částka. Lokální ceník v `orchestrator/pricing.py`, ověřený 14. 11. 2026, pokrývá přímé OpenAI API (GPT-6 Luna, GPT-6 Sol, GPT-6.1 Sol/Terra, GPT-6 Astra; standardní krátký kontext) a přímé DeepSeek API (Flash a V4 Pro). Zdroje: [OpenAI](https://developers.openai.com/api/docs/pricing), [GPT-6 Sol](https://developers.openai.com/api/docs/models/gpt-6-sol), [DeepSeek](https://api-docs.deepseek.com/quick_start/pricing). Započítává slevu vykázaných cache tokenů. DeepSeek ukazuje rozpětí mimo špičku–špička; chybějící počty cache tokenů rozšiřují rozpětí o možnou slevu. Lokální Ollama má nulový poplatek API, bez nákladů na hardware a elektřinu. U neznámého modelu, jiné gateway, dlouhého kontextu, jiné úrovně zpracování nebo neúplné spotřeby se cena označí jako nedostupná. Součet dotazu vyžaduje cenu každého volání. Odhady nezahrnují daně, individuální slevy, poplatky externích MCP služeb ani případné samostatně účtované zápisy cache. Ceník se neaktualizuje automaticky; použitá sazba a datum se uchovají v auditu, aby novější ceník nezměnil historii.
+
 U každého kroku časové osy jsou **Celkem / Vstup / Výstup**. U požadavku i odpovědi modelu se ukazuje stejná spotřeba celého volání, jakmile ji poskytovatel vrátí. Karta dokončení běhu obsahuje součet všech jeho volání, každé započítané právě jednou. Vstup zahrnuje celý předaný kontext, nikoli pouze poslední zprávu. Výstup zahrnuje i Thinking tokeny, pokud je poskytovatel započítává do výstupní metriky; cache ani reasoning se nepřičítají podruhé.
 
 Ollama používá `prompt_eval_count` / `eval_count`; DeepSeek a kompatibilní API používají `usage.prompt_tokens` / `completion_tokens` / `total_tokens`. Pokud celkový počet chybí, ale známe vstup i výstup, aplikace je sečte. Chybějící údaje jsou **—**, ne nula. Součet s chybějícími údaji nebo nedokončeným požadavkem je označený jako neúplný. MCP a schvalovací kroky nemají samostatnou měřenou spotřebu LLM; obsah MCP zahrnutý do požadavku se započítá do vstupu modelu.
@@ -137,6 +143,8 @@ Adresář `data` má oprávnění 0700 a databáze 0600. Log se automaticky nema
 Agent a audit běží lokálně. Inference běží buď v Ollamě, nebo u vámi vybraného externího poskytovatele. Při externím modelu se mu předává historie vybrané konverzace, systémové instrukce, definice nástrojů a výsledky nástrojů. Při změně poskytovatele lze pokračovat ve starší konverzaci; pokud nechcete předat její historii novému poskytovateli, vytvořte novou. Pokud nakonfigurujete vzdálený MCP server, odešlou se mu argumenty jeho nástrojů. Konverzace, logy, lokální konfigurace a virtuální prostředí jsou v `.gitignore` a na GitHub se neukládají.
 
 ## Provoz a omezení
+
+V Nastavení lze zadat libovolný kladný celý **maximální počet kroků** (například 100, 500 nebo 1000). Původní horní limit 40 byl odstraněn. Běh se dál zastaví po dosažení zadaného počtu; výchozí hodnota je 12.
 
 Server se váže na `127.0.0.1`, používá jeden worker a dovoluje jeden aktivní běh současně, aby menší počítač nepřetěžoval model. API chrání náhodný token pro dané spuštění, kontrola Host a Origin a CSP; token UI získá ze stránky načtené lokálně. Jde o aplikaci pro jednoho uživatele, nikoli službu s účty. Nevystavujte ji přes veřejný proxy server.
 

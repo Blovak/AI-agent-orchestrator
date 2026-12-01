@@ -11,6 +11,7 @@ import httpx
 from .config import Settings
 from .mcp_client import connect, error_text, list_tools
 from .models import chat
+from .pricing import total_cost
 
 
 @dataclass
@@ -73,11 +74,17 @@ class Agent:
         totals = {"input_tokens": 0, "output_tokens": 0, "total_tokens": 0}
         counts = dict.fromkeys(totals, 0)
         requests = 0
+        costs = []
+        def summary():
+            usage = {key: value if counts[key] or not requests else None for key, value in totals.items()}
+            usage.update(requests=requests, complete=all(counts[key] == requests for key in totals))
+            return {"usage": usage, "cost": total_cost(costs, requests)}
         def log(kind, payload):
             nonlocal requests
             if kind == "llm.request":
                 requests += 1
             elif kind == "llm.response":
+                costs.append(payload.get("cost") or {})
                 for key, value in (payload.get("usage") or {}).items():
                     if key in totals and value is not None:
                         totals[key] += value
@@ -143,6 +150,8 @@ class Agent:
                     else:
                         raise RuntimeError("Dosažen limit kroků agenta. Běh byl zastaven.")
                 # Only completed turns enter future model context. All partial turns remain in the audit.
+                if staged and staged[-1]["role"] == "assistant":
+                    staged[-1].setdefault("metrics", {"model": settings.model, "provider": settings.provider})["query"] = summary()
                 for message in staged:
                     self.store.message(cid, message)
             run.status = "completed"
@@ -154,9 +163,7 @@ class Agent:
             log("run.error", {"id": run.id, "error": error_text(exc), "type": type(exc).__name__})
         finally:
             run.pending.clear()
-            usage = {key: value if counts[key] or not requests else None for key, value in totals.items()}
-            usage.update(requests=requests, complete=all(counts[key] == requests for key in totals))
-            log("run.finished", {"id": run.id, "status": run.status, "usage": usage})
+            log("run.finished", {"id": run.id, "status": run.status, **summary()})
 
     async def close(self):
         tasks = [r.task for r in self.runs.values() if r.task and not r.task.done()]
